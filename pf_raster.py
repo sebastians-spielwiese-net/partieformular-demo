@@ -12,10 +12,11 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
-from pf_entzerren import entzerrt, finde_raster
+from pf_entzerren import entzerrt, finde_raster, tinte
 
 MODELL_HOEHE, MODELL_BREITE = 64, 256
 LINKS_BESCHNITT = 0.05          # Anteil der Zellbreite, der links abgeschnitten wird (an 20 HCS-Blättern 238 statt 244 von 260 Zellen richtig gelesen: ohne 238, mit 5 % 244, mit 10 % 240)
+LINKS_ZUGABE_LINIENFORMULAR = 0.08  # Linienformular, Spalte Weiß: Anteil der Zellbreite, um den die Zelle links über den Linienanfang hinaus reicht (die Schrift beginnt oft davor); Schwarz wird links weder beschnitten noch erweitert
 
 
 @dataclass(frozen=True)
@@ -117,19 +118,46 @@ def zellboxen(breite: int, hoehe: int, r: Raster, bild_grau: np.ndarray | None =
 
 
 def zellen(bild: Image.Image, r: Raster) -> list[list[Image.Image]]:
-    """Zellbilder je Zug: [[Weiß, Schwarz], …] in Zugfolge. Ränder der Zellen reichen minimal über die Linien hinaus, wie in den Trainingsbildern des Erkenners."""
+    """Zellbilder je Zug: [[Weiß, Schwarz], …] in Zugfolge. Ränder der Zellen reichen minimal über die Linien hinaus, wie in den Trainingsbildern des Erkenners.
+    Beim Linienformular gilt ein anderer linker Rand (siehe `LINKS_ZUGABE_LINIENFORMULAR`), und eine hochgestellte Uhrzeit hinter dem Zug wird abgeschnitten."""
     z = zugeschnitten(bild, r)
     boxen = zellboxen(z.width, z.height, r, grau(z))
     rand = max(1, round(0.02 * z.height / r.zeilen))
+    linienformular = r.spaltenlage is not None
     out = []
     for paar in boxen:
         zeile = []
-        for (a, b, c, d) in paar:
-            a = a + round(LINKS_BESCHNITT * (c - a))             # die Zugnummer der Nachbarspalte reicht oft ein Stück in die Zelle
+        for spalte, (a, b, c, d) in enumerate(paar):
+            if linienformular:
+                a = a - round(LINKS_ZUGABE_LINIENFORMULAR * (c - a)) if spalte == 0 else a
+            else:
+                a = a + round(LINKS_BESCHNITT * (c - a))         # die Zugnummer der Nachbarspalte reicht oft ein Stück in die Zelle
             ausschnitt = z.crop((max(0, a), max(0, b - rand), min(z.width, c), min(z.height, d + rand)))
+            if linienformular:
+                ausschnitt = ohne_hochgestellte_uhrzeit(ausschnitt)
             zeile.append(bereinige_zelle(ausschnitt) if r.bereinigen else ausschnitt)
         out.append(zeile)
     return out
+
+
+def ohne_hochgestellte_uhrzeit(zelle: Image.Image, luecke: float = 0.045, ab: float = 0.45, hoeher: float = 0.15) -> Image.Image:
+    """Viele Spieler notieren hinter jedem Zug die Restzeit, klein und hochgestellt („e4 ⁹⁰“). Das Modell kennt solche Zellen nicht. Geschnitten wird an der ersten Lücke
+    (mindestens `luecke` der Zellbreite), hinter der weiterer Inhalt erst nach `ab` der Zellbreite beginnt und dessen Unterkante um mindestens `hoeher` der Zellhöhe über der
+    Unterkante des Teils davor liegt (jeweils 90. Perzentil der dunklen Punkte; fast durchgehend dunkle Pixelzeilen, die gedruckten Linien, zählen nicht). Sonst bleibt die Zelle,
+    wie sie ist. Eine Uhrzeit, die ohne Lücke am Zug klebt, bleibt stehen."""
+    m = tinte(zelle, 10, 18).copy()
+    h, w = m.shape
+    if h < 8 or w < 8:
+        return zelle
+    m[m.mean(axis=1) > 0.5] = False
+    spalten = np.where(m.sum(axis=0) >= 2)[0]
+    for a, b in zip(spalten, spalten[1:]):
+        if b - a <= luecke * w or b < ab * w:
+            continue
+        links, rechts = np.nonzero(m[:, :a + 1])[0], np.nonzero(m[:, b:])[0]
+        if len(links) and len(rechts) and np.percentile(links, 90) - np.percentile(rechts, 90) > hoeher * h:
+            return zelle.crop((0, 0, int((a + b) // 2), h))
+    return zelle
 
 
 def vorschau(bild: Image.Image, r: Raster, breite: int = 900) -> Image.Image:
@@ -240,15 +268,18 @@ def verkleinern(bild: Image.Image, max_seite: int = 2400) -> Image.Image:
 
 
 def raster_finden(bild: Image.Image, zeilen: int = 30) -> tuple[Raster, list[str]]:
-    """Findet das Raster selbst (siehe pf_entzerren): Ecken, Zeilen, Blöcke und Spaltenbreiten. Gibt das Raster und Hinweise zurück; wird nichts gefunden, ist es das
-    Standardraster."""
+    """Findet das Raster selbst. Zuerst das Linienformular (pf_vorlage): Bestätigen die gedruckten Zugnummern dessen Zeilen, gilt es sofort. Sonst die Suche nach der Tabelle
+    (pf_entzerren): Ecken, Zeilen, Blöcke und Spaltenbreiten; findet sie keine Tabelle oder keine senkrechten Linien, gilt das Linienformular auch ohne Nummern.
+    Gibt das Raster und Hinweise zurück; wird nichts gefunden, ist es das Standardraster."""
+    from pf_vorlage import NUMMERN_HINWEIS, finde as finde_linienformular       # erst hier: pf_vorlage benutzt dieses Modul
     bild = vorbereiten(bild)
+    linienformular = finde_linienformular(bild)
+    if linienformular is not None and any(h.startswith(NUMMERN_HINWEIS) for h in linienformular[1]):
+        return linienformular
     fund = finde_raster(bild, zeilen)
-    if any("senkrechten Linien wurden nicht gefunden" in h for h in fund.hinweise):     # Formular ohne Tabellenränder: Struktur aus den Zeilenlinien lesen
-        from pf_vorlage import finde as finde_linienformular
-        gefunden = finde_linienformular(bild)
-        if gefunden is not None:
-            return gefunden
+    ohne_senkrechte = any("senkrechten Linien wurden nicht gefunden" in h for h in fund.hinweise)
+    if linienformular is not None and (not fund.gefunden or ohne_senkrechte):
+        return linienformular
     if not fund.gefunden:
         return Raster(), fund.hinweise
     return Raster(zeilen=fund.zeilen, bloecke=fund.bloecke or 2, spalten=fund.spalten or Raster().spalten, ecken=fund.ecken), fund.hinweise

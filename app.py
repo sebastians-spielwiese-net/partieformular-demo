@@ -201,6 +201,7 @@ def _automatisch(foto, raster_suchen: bool = True) -> None:
                 return
         if raster_suchen:
             status.write("Suche das Raster …")
+            s["pf_r_zeilen"] = RASTER_STANDARD["pf_r_zeilen"]      # ein neues Foto beginnt mit der Standard-Zeilenzahl, nicht mit der des vorigen Formulars
             _raster_automatisch(bild)
         raster = _raster()
         try:
@@ -317,10 +318,13 @@ with st.expander("Erweitert: Raster von Hand einstellen und neu lesen"):
         regler, vorschau = st.columns([2, 3])
         with regler:
             st.button("Raster automatisch finden", on_click=_raster_automatisch, args=(bild,), type="primary" if not entzerrt else "secondary",
-                      help="Sucht die gedruckten Zeilenlinien (30 Zeilen je Block), entzerrt die Perspektive und bestimmt Blöcke und Spaltenbreiten.")
+                      help="Bei Formularen ohne senkrechte Linien zählt die App die Zeilen an den gedruckten Zugnummern. Sonst sucht sie die Tabellenlinien (Zeilen je Block wie eingestellt), "
+                           "entzerrt die Perspektive und bestimmt Blöcke und Spaltenbreiten.")
             if entzerrt:
                 st.success("Raster gefunden und entzerrt.")
                 st.button("Entzerrung verwerfen, von Hand einstellen", on_click=_entzerrung_verwerfen)
+            elif st.session_state.get("pf_r_vorlage") is not None:
+                st.success("Raster aus den Zeilenlinien gefunden.")
             else:
                 st.warning("Kein Raster gefunden oder verworfen: Stelle Ausschnitt und Drehung von Hand ein.")
             st.slider("Drehung (Grad)", -10.0, 10.0, step=0.25, key="pf_r_drehung", disabled=entzerrt, help="Dreht eine schiefe Aufnahme gerade (nur ohne Entzerrung).")

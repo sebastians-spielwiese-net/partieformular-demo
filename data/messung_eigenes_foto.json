@@ -1,0 +1,15 @@
+{
+ "halbzuege_wahrheit": 95,
+ "zeilen_je_block": 20,
+ "zeilen_frueher": 19,
+ "strahlsuche_richtig_frueher": 11,
+ "strahlsuche_richtig_alter_zuschnitt": 40,
+ "strahlsuche_richtig": 84,
+ "rang1_alter_zuschnitt": 71,
+ "rang1": 86,
+ "varianten": [90, 73, 85, 81, 74],
+ "hcs_zellen_ohne_restzeit": 500,
+ "hcs_schnitte": 8,
+ "hcs_blaetter": 206,
+ "hcs_blaetter_raster_abweichend": 0
+}

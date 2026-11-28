@@ -9,7 +9,7 @@ import pf_raster as R
 import pf_vorlage as V
 
 
-def liga_formular(bloecke=3, zeilen=20, breite=1120, hoehe=1640, drehung=0.0, texte=None, blass=True, seed=0):
+def liga_formular(bloecke=3, zeilen=20, breite=1120, hoehe=1640, drehung=0.0, texte=None, blass=True, seed=0, nummern=True, durchgezogen=()):
     """Gelbes Blatt, Kopfzeilen, je Block Zugnummern und je Zeile zwei aneinander stoßende Zellenlinien (Weiß, Schwarz; Schwarz leicht hinterlegt). Rückgabe: Bild und die Mitten
     der Zellen {(Zug, Spalte): (x, y)} im ungedrehten Blatt."""
     rng = np.random.default_rng(seed)
@@ -31,9 +31,12 @@ def liga_formular(bloecke=3, zeilen=20, breite=1120, hoehe=1640, drehung=0.0, te
         for i in range(zeilen):
             n = b * zeilen + i + 1
             y = oben + (i + 1) * schritt
-            d.text((x0 - 55, y - 40), str(n), fill=(20, 20, 20), font=zahl)
+            if nummern:
+                d.text((x0 - 55, y - 40), str(n), fill=(20, 20, 20), font=zahl)
             d.line([(x0, y), (x0 + 119, y)], fill=linie, width=2)
             d.line([(x0 + 125, y), (x0 + 248, y)], fill=linie, width=2)
+            if i + 1 in durchgezogen:                                  # Weiß und Schwarz als ein Stück: die Zeile hat nur ein Linienstück je Block
+                d.line([(x0, y), (x0 + 248, y)], fill=linie, width=2)
             for spalte, xa in enumerate((x0, x0 + 125)):
                 mitten[(n, spalte)] = (xa + 60, y - 30)
                 t = (texte or {}).get((n, spalte))
@@ -248,3 +251,116 @@ def test_bild_hinweis_je_nach_grund():
     assert "verteilt sich auf viele andere" in L.bild_hinweis(e(zellanteil=0.9), "en")
     suche = L.bild_hinweis(e(wahrscheinlichkeit=0.7, alternativen=[("Nb6", 0.3)]), "en")
     assert suche == "Die Suche war sich hier nicht einig: Nd7 (70 %), daneben Nb6 (30 %)."
+
+
+GESTOERT = (1, 2, 3, 4, 20)          # Zeilen, deren Linie je Block nur aus einem Stück besteht (so sahen sie an einem Handyfoto aus): die Stückzahl allein verwirft sie
+
+
+@pytest.mark.parametrize("breite", [1.0, 0.8, 1.4])
+def test_zugnummern_halten_alle_zeilen_wenn_linien_in_der_zaehlung_ausfallen(breite):
+    bild, mitten = liga_formular(durchgezogen=GESTOERT)
+    bild = bild.resize((round(bild.width * breite), round(bild.height * breite)), Image.LANCZOS)
+    raster, hinweise = V.finde(bild)
+    assert (raster.bloecke, raster.zeilen) == (3, 20)
+    assert any(h.startswith(V.NUMMERN_HINWEIS) for h in hinweise)
+    boxen = R.zellboxen(*bild.size, raster)
+    for n in (1, 4, 20, 21, 41, 60):
+        a, b, c, d = boxen[n - 1][0]
+        x, y = (v * breite for v in mitten[(n, 0)])
+        assert a - 6 <= x <= c + 6 and b - 6 <= y <= d + 6, (n, (a, b, c, d), (x, y))
+
+
+def test_ohne_zugnummern_gelten_die_linien_und_ein_hinweis_sagt_es():
+    bild, _ = liga_formular(nummern=False)
+    raster, hinweise = V.finde(bild)
+    assert (raster.bloecke, raster.zeilen) == (3, 20)
+    assert any("Zugnummern wurden nicht gefunden" in h for h in hinweise)
+
+
+@pytest.mark.parametrize("winkel", [-2.0, -1.0, 1.0, 2.0])
+def test_raster_finden_nimmt_das_linienformular_auch_bei_schiefer_aufnahme(winkel):
+    bild, _ = liga_formular(drehung=winkel)
+    raster, _ = R.raster_finden(bild, 30)
+    assert raster.spaltenlage is not None and (raster.bloecke, raster.zeilen) == (3, 20)
+
+
+def _reihe(start, n, schritt=50.0, hoehe=18):
+    return [(start + i * schritt, hoehe) for i in range(n)]
+
+
+def test_nummernreihe_ueberbrueckt_eine_verdeckte_nummer_aber_nicht_zwei():
+    alle = _reihe(100, 20)
+    assert V.nummernreihe(alle, 50.0) == pytest.approx([y for y, _ in alle])
+    eine_fehlt = alle[:7] + alle[8:]
+    assert V.nummernreihe(eine_fehlt, 50.0) == pytest.approx([y for y, _ in alle])
+    zwei_fehlen = alle[:9] + alle[11:]
+    assert len(V.nummernreihe(zwei_fehlen, 50.0)) == 9
+
+
+def test_nummernreihe_nimmt_nur_gleich_hohe_zeichengruppen_im_zeilenabstand():
+    kopf = [(20.0, 40), (50.0, 40)]                                            # höherer Kopftext im Zeilenabstand davor
+    assert len(V.nummernreihe(kopf + _reihe(100, 12), 50.0)) == 12
+    assert V.nummernreihe(_reihe(100, 12, schritt=70.0), 50.0) == []           # anderer Abstand als die Zeilen
+    assert V.nummernreihe(_reihe(100, V.MIN_ZEILEN - 1), 50.0) == []           # zu wenige
+
+
+def test_nummernkandidaten_lassen_linien_und_schwaerzungen_weg():
+    streifen = np.zeros((200, 60), dtype=bool)
+    streifen[20:38, 20:36] = True              # eine Nummer
+    streifen[70:72, :] = True                  # Linie über die ganze Breite
+    streifen[100:190, 10:30] = True            # viel höher als eine Zeile erlaubt
+    assert V.nummern_kandidaten(streifen, 50.0) == [(28.5, 18)]
+
+
+def test_zeilen_aus_nummern_braucht_zwei_uebereinstimmende_bloecke():
+    maske = np.zeros((700, 600), dtype=bool)
+    bloecke, pitch = [(180.0, 280.0), (480.0, 580.0)], 100.0
+    for i in range(10):
+        maske[100 + 50 * i:118 + 50 * i, 40:56] = True                         # Nummern nur links neben dem ersten Block
+    assert V.zeilen_aus_nummern(maske, bloecke, pitch, 50.0) is None
+    for i in range(10):
+        maske[101 + 50 * i:119 + 50 * i, 340:356] = True
+    mitten, anzahl = V.zeilen_aus_nummern(maske, bloecke, pitch, 50.0)
+    assert anzahl == 2 and len(mitten) == 10 and mitten[0] == pytest.approx(109.0)
+
+
+def test_linien_zu_nummern_rastet_ein_und_ergaenzt_fehlende_linien():
+    nummern = [100.0 + 50 * i for i in range(10)]
+    linien = [y + 12 for y in nummern]
+    linien[3] += 4                                                              # leicht daneben: die erkannte Linie gilt
+    del linien[9]                                                               # letzte Linie nicht erkannt
+    grenzen = V.linien_zu_nummern(nummern, linien)
+    assert len(grenzen) == 11 and grenzen[0] == pytest.approx(62.0)
+    assert grenzen[4] == pytest.approx(266.0) and grenzen[10] == pytest.approx(562.0)
+
+
+def _uhrzeit_zelle(zug="e4", zeit="90", zeit_y=4, zeit_x=150, schwarz_bis=None):
+    zelle = Image.new("L", (220, 80), 225)
+    d = ImageDraw.Draw(zelle)
+    d.line([(0, 74), (220, 74)], fill=70, width=2)
+    d.text((10, 30), zug, fill=40, font=ImageFont.load_default(size=36))
+    if zeit:
+        d.text((zeit_x, zeit_y), zeit, fill=40, font=ImageFont.load_default(size=22))
+    return zelle
+
+
+def test_hochgestellte_uhrzeit_wird_abgeschnitten():
+    zelle = _uhrzeit_zelle()
+    ohne = R.ohne_hochgestellte_uhrzeit(zelle)
+    assert 70 <= ohne.width <= 150
+
+
+def test_ohne_hochgestelltes_bleibt_die_zelle_wie_sie_ist():
+    for zelle in (_uhrzeit_zelle(zeit=""), _uhrzeit_zelle(zug="0 - 0 - 0", zeit=""), _uhrzeit_zelle(zeit="Sf3", zeit_y=34),
+                  _uhrzeit_zelle(zug="0 - 0 - 0", zeit=""), Image.new("L", (220, 80), 225), Image.new("L", (5, 5), 225)):
+        assert R.ohne_hochgestellte_uhrzeit(zelle).size == zelle.size
+
+
+def test_linienformular_zelle_reicht_links_ueber_den_linienanfang():
+    bild, _ = liga_formular()
+    raster, _ = V.finde(bild)
+    boxen = R.zellboxen(*bild.size, raster)
+    zellen = R.zellen(bild, raster)
+    weiss, schwarz = boxen[0]
+    assert zellen[0][0].width == weiss[2] - weiss[0] + round(R.LINKS_ZUGABE_LINIENFORMULAR * (weiss[2] - weiss[0]))
+    assert zellen[0][1].width == schwarz[2] - schwarz[0]

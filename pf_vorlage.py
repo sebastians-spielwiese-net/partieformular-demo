@@ -3,9 +3,12 @@
 Viele Ligaformulare haben keine Tabellenränder: Zu jeder Zelle gehört nur eine gedruckte Linie unter der Schrift, Weiß und Schwarz stehen nebeneinander (Schwarz oft hinterlegt),
 und drei Blöcke zu je 20 Zügen füllen die Seite. Der Raster-Finder `pf_entzerren` sucht senkrechte Linien und scheitert hier. Dieses Modul liest die Struktur aus den Zeilenlinien:
 
-1. Das Bild wird gerade gerichtet (`pf_raster.schaetze_drehung`).
-2. Waagerechte Linien: Pixelzeilen mit einem langen dunklen Lauf; gleichmäßig verteilte Linien ergeben die Zeilen.
+1. Das Bild wird gerade gerichtet (`pf_raster.schaetze_drehung`) und auf eine feste Breite gebracht, damit die Pixelschwellen nicht von der Auflösung des Fotos abhängen.
+2. Waagerechte Linien: Pixelzeilen mit einem langen dunklen Lauf; gleichmäßig verteilte Linien geben den ungefähren Zeilenabstand.
 3. Spalten: Auf jeder Zeilenlinie stehen kurze Linienstücke, eines je Zelle. Stücke gleicher Lage bilden eine Spalte; zwei benachbarte Spalten sind Weiß und Schwarz eines Blocks.
+4. Zeilen: Links neben jedem Block stehen die gedruckten Zugnummern. Sie werden nicht gelesen, sondern gezählt: eine gleichmäßige Reihe kleiner, gleich hoher Zeichengruppen.
+   Anzahl und Lage der Zeilen kommen daraus, die Linien dienen zum genauen Einrasten. Allein aus den Linien fehlten Zeilen am Anfang oder Ende, sobald auf einer Linie zu wenige
+   getrennte Stücke übrig waren. Finden sich keine übereinstimmenden Nummern, gilt die Linienfolge.
 
 Das Ergebnis ist ein `Raster` mit `zeilenlinien` und `spaltenlage`, die genau diese Lage festhalten (Blöcke dürfen Abstand haben, Zeilenlinien liegen, wo sie gedruckt sind).
 `bereinigen` bleibt aus: Die Zellbereinigung (`pf_raster.bereinige_zelle`: Papierton abziehen, Linien löschen, Schrift aufrichten) verbesserte das Lesen mit dem jetzigen Modell nicht
@@ -20,6 +23,8 @@ import pf_raster as R
 from pf_entzerren import tinte
 
 MIN_ZEILEN = 8
+ANALYSE_BREITE = 1200
+NUMMERN_HINWEIS = "Zeilen nach den gedruckten Zugnummern gezählt"
 MIN_LAUF_ANTEIL = 0.05          # Anteil der Bildbreite, den ein Lauf mindestens haben muss, um zur Zeilenlinie zu zählen (eine Zellenlinie ist etwa 11 % breit)
 LAUF_TOLERANZ = 12              # Pixel: Abstand, bis zu dem Stücke gleicher Spalte zusammengehören
 
@@ -121,6 +126,99 @@ def _bloecke(enden: list[float]) -> tuple[list[tuple[float, float]], float]:
     return paare, pitch
 
 
+def _abschnitte(zeilen: np.ndarray) -> list[tuple[int, int]]:
+    """Zusammenhängende True-Abschnitte eines Zeilenprofils, ohne Lücken zu überbrücken."""
+    d = np.diff(np.concatenate(([0], zeilen.astype(np.int8), [0])))
+    return [(int(a), int(b)) for a, b in zip(np.where(d == 1)[0], np.where(d == -1)[0] - 1)]
+
+
+def nummern_kandidaten(streifen: np.ndarray, schritt: float) -> list[tuple[float, int]]:
+    """Zeichengruppen im Nummernstreifen als (y-Mitte, Höhe). Eine gedruckte Zugnummer ist deutlich niedriger als eine Zeile und füllt den Streifen nicht in der Breite;
+    Linien, Kopftext und Schwärzungen reichen oft über fast den ganzen Streifen."""
+    breite = streifen.shape[1]
+    out = []
+    for a, b in _abschnitte(streifen.sum(axis=1) >= 2):
+        hoehe = b - a + 1
+        if not 0.2 * schritt <= hoehe <= 0.75 * schritt:
+            continue
+        spalten = np.where(streifen[a:b + 1].any(axis=0))[0]
+        if spalten[-1] - spalten[0] + 1 > 0.8 * breite:
+            continue
+        out.append(((a + b) / 2, hoehe))
+    return out
+
+
+def nummernreihe(kandidaten: list[tuple[float, int]], schritt: float) -> list[float]:
+    """Die längste Reihe gleich hoher Zeichengruppen im Abstand einer Zeile (`schritt` aus den Linien, auf 15 % genau). Eine einzelne verdeckte Nummer wird überbrückt
+    (ihr Platz wird eingesetzt), zwei hintereinander beenden die Reihe. Leer, wenn weniger als `MIN_ZEILEN` Nummern wirklich gefunden wurden."""
+    beste: list[float] = []
+    beste_echt = 0
+    for i, (start, hoehe) in enumerate(kandidaten):
+        gleich = [y for y, h in kandidaten[i:] if 0.7 * hoehe <= h <= 1.35 * hoehe]
+        folge, echt, p, luecke = [start], 1, schritt, False
+        while True:
+            erwartet = folge[-1] + p
+            nah = [y for y in gleich if abs(y - erwartet) <= 0.15 * p]
+            if nah:
+                folge.append(min(nah, key=lambda v: abs(v - erwartet)))
+                neu = (folge[-1] - folge[0]) / (len(folge) - 1)
+                if not 0.85 * schritt <= neu <= 1.15 * schritt:
+                    folge.pop()
+                    break
+                p, echt, luecke = neu, echt + 1, False
+            elif not luecke and gleich and erwartet < gleich[-1]:
+                folge.append(erwartet)
+                luecke = True
+            else:
+                break
+        if luecke:
+            folge.pop()
+        if echt > beste_echt:
+            beste, beste_echt = folge, echt
+    return beste if beste_echt >= MIN_ZEILEN else []
+
+
+def zeilen_aus_nummern(maske: np.ndarray, bloecke: list[tuple[float, float]], pitch: float, schritt: float) -> tuple[list[float], int] | None:
+    """y-Mitten der Zugnummern, eine je Zeile, gemittelt über die Blöcke mit übereinstimmender Reihe (gleiche Anzahl, erste Nummer auf gleicher Höhe). Bei mehreren Blöcken
+    müssen mindestens zwei übereinstimmen, damit Kopftext oder eine Unterschrift neben einem Block keine Zeile erfindet. Rückgabe: (Mitten, Zahl dieser Blöcke) oder None."""
+    reihen = []
+    ende_davor = 0.0
+    for ende_weiss, ende_schwarz in bloecke:
+        weiss_links = ende_weiss - pitch
+        x0 = int(max(ende_davor + 0.1 * pitch, weiss_links - 0.62 * pitch, 0))
+        x1 = int(weiss_links - 0.05 * pitch)
+        ende_davor = ende_schwarz
+        if x1 - x0 >= 0.2 * pitch:
+            reihe = nummernreihe(nummern_kandidaten(maske[:, x0:x1], schritt), schritt)
+            if reihe:
+                reihen.append(reihe)
+    if not reihen:
+        return None
+    gruppen = [[b for b in reihen if len(b) == len(a) and abs(b[0] - a[0]) <= 0.4 * schritt] for a in reihen]
+    beste = max(gruppen, key=lambda g: (len(g), len(g[0])))
+    if len(beste) < min(2, len(bloecke)):
+        return None
+    return [float(v) for v in np.mean(np.array(beste), axis=0)], len(beste)
+
+
+def linien_zu_nummern(nummern: list[float], linien_ys: list[float]) -> list[float]:
+    """Die zeilen + 1 Zeilengrenzen zu den Nummern. Der Abstand von einer Nummer zu der Linie unter ihrer Zeile ist auf dem ganzen Blatt etwa gleich (Median über alle Zeilen).
+    Liegt eine erkannte Linie nahe am erwarteten Ort, gilt sie, sonst der erwartete Ort: So fehlt keine Zeile, wenn eine Linie nicht erkannt wird."""
+    schritt = (nummern[-1] - nummern[0]) / (len(nummern) - 1)
+    versaetze = []
+    for y in nummern:
+        darunter = [v - y for v in linien_ys if 0 < v - y <= 0.6 * schritt]
+        if darunter:
+            versaetze.append(min(darunter))
+    versatz = float(np.median(versaetze)) if versaetze else 0.35 * schritt
+    unter = []
+    for y in nummern:
+        erwartet = y + versatz
+        nah = [v for v in linien_ys if abs(v - erwartet) <= 0.15 * schritt]
+        unter.append(min(nah, key=lambda v: abs(v - erwartet)) if nah else erwartet)
+    return [max(0.0, unter[0] - schritt)] + unter
+
+
 def finde(bild: Image.Image) -> tuple[R.Raster, list[str]] | None:
     """Raster eines Linienformulars (siehe Modul), oder None, wenn die Struktur nicht passt. Das Bild wird mit der geschätzten Drehung gerade gerichtet;
     das Raster gilt für `R.zugeschnitten(bild, raster)`, also für das gedrehte Bild."""
@@ -128,6 +226,8 @@ def finde(bild: Image.Image) -> tuple[R.Raster, list[str]] | None:
     dreh = R.schaetze_drehung(bild)
     raster0 = R.Raster(drehung=dreh)
     gerade = R.zugeschnitten(bild, raster0)
+    if gerade.width != ANALYSE_BREITE:                                                    # alle Rückgaben sind Anteile, gelten also auch für das Bild in voller Größe
+        gerade = gerade.resize((ANALYSE_BREITE, max(1, round(gerade.height * ANALYSE_BREITE / gerade.width))), Image.LANCZOS)
     maske = tinte(gerade)
     h, w = maske.shape
     linien = zeilenlinien_finden(maske)
@@ -142,12 +242,20 @@ def finde(bild: Image.Image) -> tuple[R.Raster, list[str]] | None:
     if not bloecke or len(bloecke) > 4 or pitch < 0.04 * w:
         return None
     schritt = (folge[-1] - folge[0]) / (len(folge) - 1)
-    zeilen = len(folge)                                                                   # jede Tabellenlinie ist die Linie unter einer Zeile
-    zeilen_ys = [folge[0] - schritt] + folge
+    nummern = zeilen_aus_nummern(maske, bloecke, pitch, schritt)
+    if nummern is None:
+        zeilen_ys = [folge[0] - schritt] + folge                                          # jede Tabellenlinie ist die Linie unter einer Zeile
+    else:
+        zeilen_ys = linien_zu_nummern(nummern[0], [y for y, _ in linien])
+    zeilen = len(zeilen_ys) - 1
     if zeilen < MIN_ZEILEN:
         return None
     lage = tuple(((ew - pitch + 3) / w, (ew - 1) / w, (es - pitch + 3) / w, (es - 1) / w) for ew, es in bloecke)
     linien = tuple(y / h for y in zeilen_ys)
     hinweise.append(f"Formular mit Zeilenlinien erkannt: {len(bloecke)} Blöcke zu {zeilen} Zeilen, Drehung {dreh:+.2f}°.")
+    if nummern is None:
+        hinweise.append("Die gedruckten Zugnummern wurden nicht gefunden: Die Zeilen stammen nur aus den Linien. Prüfe in der Vorschau, dass die erste und die letzte Zeile dabei sind.")
+    else:
+        hinweise.append(f"{NUMMERN_HINWEIS}: {zeilen} je Block, übereinstimmend in {nummern[1]} von {len(bloecke)} Blöcken.")
     raster = R.Raster(drehung=dreh, zeilen=zeilen, bloecke=len(bloecke), einrasten=False, spaltenlage=lage, zeilenlinien=linien, bereinigen=False)
     return raster, hinweise

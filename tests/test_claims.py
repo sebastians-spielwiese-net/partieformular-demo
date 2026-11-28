@@ -244,3 +244,16 @@ def test_messung_eigener_scan_steht_in_der_readme():
     assert m["strahl"] == 100 and m["falsch_gesamt"] == n - m["strahlsuche_richtig"]
     assert m["unsicher_davon_falsch"] + m["falsch_ohne_markierung"] == m["falsch_gesamt"]
     assert m["vor_erstem_fehler_falsch"] + m["nach_erstem_fehler_falsch"] == m["falsch_gesamt"]
+
+
+def test_messung_eigenes_foto_steht_in_der_readme():
+    """Nur Summenzahlen eines privaten Handyfotos (Bild und Züge sind nicht im Repository): jede Zahl der README aus data/messung_eigenes_foto.json."""
+    m = json.loads((WURZEL / "data" / "messung_eigenes_foto.json").read_text(encoding="utf-8"))
+    n = m["halbzuege_wahrheit"]
+    assert f"drei Blöcke zu {m['zeilen_je_block']} Zeilen, {n} Halbzüge" in README
+    assert f"fand an dieser Kopie des Fotos {m['zeilen_frueher']} Zeilen je Block, und die Strahlsuche setzte {m['strahlsuche_richtig_frueher']} von {n} Halbzügen richtig" in README
+    assert f"aber altem Zuschnitt, waren es {m['strahlsuche_richtig_alter_zuschnitt']}, mit dem neuen Zuschnitt sind es {m['strahlsuche_richtig']}." in README
+    assert f"in {m['rang1']} statt {m['rang1_alter_zuschnitt']} von {n} Fällen auf Rang 1" in README
+    assert f"In {len(m['varianten'])} Varianten desselben Fotos (andere Größe, um 1° gedreht) waren es {min(m['varianten'])} bis {max(m['varianten'])}." in README
+    assert f"In {m['hcs_zellen_ohne_restzeit']} Zugbildern ohne Restzeit aus HCS schneidet die Uhrzeit-Regel {m['hcs_schnitte']}-mal" in README
+    assert f"auf den {m['hcs_blaetter']} Blättern des Datensatzes HCS bestätigen sie in keinem Fall" in README and m["hcs_blaetter_raster_abweichend"] == 0
