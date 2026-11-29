@@ -9,7 +9,7 @@ Zwei Wege führen vom Bild zum Zug, und beide laufen in `pf_pruefung` zusammen:
 from __future__ import annotations
 
 import io
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from PIL import Image
@@ -23,6 +23,7 @@ ZELLEN_JE_SCHRITT = 8         # Halbzüge, die der Erkenner beim Lesen eines For
 SCHWELLE_ZEICHEN = 0.6       # Zeichen mit geringerer Sicherheit werden zu „?“
 SCHWELLE_PASSUNG = -3.0       # Passung (log P des Zugs zum Zellbild minus log P des besten Zeichenpfads) darunter: der Zug passt schlecht zur Zelle
 SCHWELLE_UNSICHER = 0.95      # Zug, den das Bild der Zelle allein mit weniger Anteil unter den legalen Zügen sieht, gilt als unsicher (siehe `Entscheidung.unsicher`)
+NACH_LUECKE = 2               # so viele beschriebene Zellen müssen auf eine einzelne leere folgen, damit sie als Lücke in der Partie gilt und nicht als ihr Ende
 
 
 @dataclass
@@ -32,6 +33,11 @@ class ZellLesung:
     text: str = ""
     logp: np.ndarray | None = field(default=None, repr=False)
     png: bytes = b""
+    frei: bool = False            # ein Halbzug ohne lesbaren Eintrag: überbrückte leere Zelle oder vom Menschen eingefügt; die Suche wählt jeden legalen Zug ohne Abzug
+
+
+def freie_zelle(ply: int, png: bytes = b"") -> ZellLesung:
+    return ZellLesung(ply, True, logp=np.zeros((1, len(C.ZEICHEN))), png=png, frei=True)
 
 
 @dataclass
@@ -46,6 +52,29 @@ class FormularLesung:
 
     def beschrieben(self) -> int:
         return sum(1 for c in self.zellen if not c.leer)
+
+    def mit_freier_zelle(self, ply: int) -> "FormularLesung":
+        """Neue Lesung mit einem Halbzug, der auf dem Formular fehlt: vor die Zelle `ply` eingefügt, alles ab dort rückt um einen Halbzug nach hinten."""
+        return _neu_gezaehlt(self.zellen[:ply] + [freie_zelle(ply)] + self.zellen[ply:])
+
+    def ohne_zelle(self, ply: int) -> "FormularLesung":
+        """Neue Lesung ohne die Zelle `ply` (doppelt notiert oder kein Zug): alles dahinter rückt um einen Halbzug nach vorn."""
+        return _neu_gezaehlt(self.zellen[:ply] + self.zellen[ply + 1:])
+
+
+def _neu_gezaehlt(zellen: list) -> FormularLesung:
+    return FormularLesung([c if c.ply == i else replace(c, ply=i) for i, c in enumerate(zellen)])
+
+
+def ueberbruecke(zellen: list) -> list:
+    """Eine einzelne leere Zelle zwischen beschriebenen wird zur freien Zelle, wenn mindestens `NACH_LUECKE` beschriebene folgen; ohne das endet die Partie an der ersten leeren Zelle.
+    Zwei oder mehr leere Zellen nacheinander bleiben das Ende: Dahinter stehen auf Formularen oft Uhrzeiten, Ergebnis oder Unterschriften."""
+    out = list(zellen)
+    for i, c in enumerate(zellen):
+        danach = zellen[i + 1:i + 1 + NACH_LUECKE]
+        if c.leer and i > 0 and not zellen[i - 1].leer and len(danach) == NACH_LUECKE and not any(d.leer for d in danach):
+            out[i] = freie_zelle(c.ply, c.png)
+    return out
 
 
 def als_png(bild: Image.Image, max_breite: int = 360) -> bytes:
@@ -91,7 +120,7 @@ def lese_formular(bild: Image.Image, raster: R.Raster, erkenner: Erkenner, schwe
                 fortschritt(ply + 1, n)
     while out and out[-1].leer:
         out.pop()
-    return FormularLesung(out)
+    return FormularLesung(ueberbruecke(out))
 
 
 DEUTSCH = {"N": "S", "B": "L", "R": "T", "Q": "D"}
@@ -226,6 +255,7 @@ class Entscheidung:
     zellanteil: float = 1.0                            # Anteil des Zugs unter allen legalen Zügen der Stellung, wenn nur das Bild dieser Zelle zählt
     bild_alternativen: list = field(default_factory=list)   # [(SAN, Anteil)] die nächsten Züge nach dem Bild dieser Zelle allein
     passung: float = 0.0                               # log P(Zug | Zellbild) minus log P des wahrscheinlichsten Zeichenpfads der Zelle: nahe 0 heißt, der Zug ist genau das, was das Bild zeigt
+    frei: bool = False                                 # zu diesem Halbzug gibt es keinen lesbaren Eintrag (`ZellLesung.frei`): der Zug folgt allein aus den Zellen davor und dahinter
 
     def passt_schlecht(self) -> bool:
         """Der gewählte Zug weicht deutlich von dem ab, was das Bild der Zelle zeigt. An einem eigenen Scan waren 4 von 5 so markierten Halbzügen falsch (mit der Stufe „unsicher“ allein: 29 von 30 falschen, aber auch viele richtige)."""
@@ -249,7 +279,7 @@ class Dekodierer:
     def __init__(self, lesung: FormularLesung, strahl: int = 100, strafdeckel: float | None = 12.0):
         self.zellen = []
         for c in lesung.zellen:
-            if c.leer or c.logp is None:
+            if (c.leer and not c.frei) or c.logp is None:
                 break
             self.zellen.append(c)
         self.strahl, self.strafdeckel = strahl, strafdeckel
@@ -260,7 +290,17 @@ class Dekodierer:
         self._fest: dict[int, str] = {}
         self.gescheitert: int | None = None                                # Halbzug, an dem eine bestätigte Zelle zu keiner Hypothese passte
 
+    def uebernehmen(self, alt: "Dekodierer", bis: int) -> None:
+        """Übernimmt das Gedächtnis einer Suche, deren Zellen vor `bis` dieselben sind (nach dem Einfügen oder Streichen einer Zelle bei `bis`): Die Strahlen davor
+        werden nicht neu gerechnet. Was davon eine inzwischen geänderte Bestätigung betrifft, verwirft `lauf` wie sonst auch."""
+        self.strahlen = alt.strahlen[:bis + 1]
+        self._fest = {k: v for k, v in alt._fest.items() if k < len(self.strahlen) - 1}
+        self._zuege = alt._zuege
+        self._punkte = {k: v for k, v in alt._punkte.items() if k[0] < bis}
+
     def punkte(self, ply: int, san: str) -> float:
+        if self.zellen[ply].frei:
+            return 0.0
         k = (ply, san)
         if k not in self._punkte:
             self._punkte[k] = zug_logwahrscheinlichkeit(self.zellen[ply].logp, san)
@@ -268,6 +308,8 @@ class Dekodierer:
 
     def vorrechnen(self, ply: int, stellungen: list) -> None:
         """Rechnet die noch fehlenden Bildwerte aller Züge dieser Stellungen für einen Halbzug gemeinsam; `punkte` findet sie dann vor."""
+        if self.zellen[ply].frei:
+            return
         offen = sorted({s for st in stellungen for s, _ in self.zuege(st) if (ply, s) not in self._punkte})
         if offen:
             for s, w in zip(offen, zug_logwahrscheinlichkeiten(self.zellen[ply].logp, offen)):
@@ -343,12 +385,13 @@ class Dekodierer:
             zuege = self.zuege(st)
             werte = np.array([self.punkte(ply, s) for s, _ in zuege]) if zuege else np.array([])
             anteil = float(np.exp(self.punkte(ply, beste[ply]) - np.logaddexp.reduce(werte))) if len(werte) else 1.0
-            if len(werte):
+            frei = self.zellen[ply].frei
+            if len(werte) and not frei:
                 nach_bild = sorted(((s, float(np.exp(wert - np.logaddexp.reduce(werte)))) for (s, _), wert in zip(zuege, werte) if s != beste[ply]), key=lambda t: -t[1])[:3]
             else:
                 nach_bild = []
             passung = float(self.punkte(ply, beste[ply]) - self.zellen[ply].logp.max(axis=1).sum())
-            out.append(Entscheidung(ply, beste[ply], summen.get(beste[ply], 0.0), [(s, p) for s, p in rang if s != beste[ply]][:3], min(1.0, anteil), nach_bild, passung))
+            out.append(Entscheidung(ply, beste[ply], summen.get(beste[ply], 0.0), [(s, p) for s, p in rang if s != beste[ply]][:3], min(1.0, anteil), nach_bild, passung, frei))
             st = st.ausfuehren(next(z for s, z in zuege if s == beste[ply]))
         return out
 
@@ -357,7 +400,8 @@ def dekodiere(lesung: FormularLesung, strahl: int = 100, strafdeckel: float | No
     """Die wahrscheinlichste legale Partie zu den gelesenen Zellen: Strahlsuche über die Halbzüge. Jede Hypothese ist eine legale Zugfolge; ihre Punktzahl ist die Summe der
     Logwahrscheinlichkeiten, mit denen das Bild jeder Zelle zum jeweiligen Zug passt. Ein falsch gelesener Zug, der zu einer Stellung führt, in der die Folgezellen nicht mehr passen,
     verliert gegen den richtigen. `strafdeckel` begrenzt den Abzug für eine Zelle: Kein Zug wird in einer Stellung um mehr als diesen Wert schlechter gewertet als der beste Zug dort,
-    damit eine unleserliche Zelle die Partie nicht abbricht und die Folgezellen den richtigen Zug bestimmen können (None: kein Deckel). Die Suche endet bei der ersten leeren Zelle;
+    damit eine unleserliche Zelle die Partie nicht abbricht und die Folgezellen den richtigen Zug bestimmen können (None: kein Deckel). Die Suche endet bei der ersten leeren Zelle, die nicht frei ist
+    (`ueberbruecke`: eine einzelne leere Zelle zwischen beschriebenen ist frei, und an ihr ist jeder legale Zug ohne Abzug möglich);
     eine beendete Partie (Matt, Patt) bleibt im Rennen und zahlt für weitere nicht leere Zellen nur, was die Zelle als leer unwahrscheinlich ist; `strahl` Hypothesen bleiben je Halbzug erhalten.
     `fest` (Halbzug -> Zelltext): vom Nutzer bestätigte Zellen. Dort zählen nur Züge, die zum Text passen, und die Zelle kostet nichts. `temperatur` > 1 flacht die Anteile ab.
     Rückgabe: je Halbzug der Zug der besten Hypothese, sein Anteil an den Hypothesen am Ende und die stärksten Alternativen. Für mehrere Läufe nacheinander: `Dekodierer`."""

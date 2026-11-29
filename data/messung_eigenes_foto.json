@@ -134,34 +134,97 @@
   {
    "name": "Foto, Originalgr\u00f6\u00dfe",
    "klicks": 31,
-   "stimmt": 25,
+   "stimmt": 24,
    "auf_knopf": 30,
-   "richtig_nach": 27,
-   "am_ende_falsch": 0
+   "suchen": 8,
+   "am_ende_falsch": 0,
+   "klicks_mit_suche_je_klick": 31
   },
   {
    "name": "Foto, um 1\u00b0 gedreht",
    "klicks": 39,
    "stimmt": 37,
    "auf_knopf": 39,
-   "richtig_nach": 16,
-   "am_ende_falsch": 0
+   "suchen": 3,
+   "am_ende_falsch": 0,
+   "klicks_mit_suche_je_klick": 39
   },
   {
    "name": "Scan, Originalgr\u00f6\u00dfe",
-   "klicks": 68,
-   "stimmt": 54,
-   "auf_knopf": 64,
-   "richtig_nach": 68,
-   "am_ende_falsch": 0
+   "klicks": 69,
+   "stimmt": 56,
+   "auf_knopf": 65,
+   "suchen": 13,
+   "am_ende_falsch": 0,
+   "klicks_mit_suche_je_klick": 68
   },
   {
    "name": "Scan, andere Bildh\u00f6he",
-   "klicks": 71,
-   "stimmt": 55,
-   "auf_knopf": 67,
-   "richtig_nach": 71,
-   "am_ende_falsch": 0
+   "klicks": 72,
+   "stimmt": 56,
+   "auf_knopf": 68,
+   "suchen": 16,
+   "am_ende_falsch": 0,
+   "klicks_mit_suche_je_klick": 71
   }
- ]
+ ],
+ "nachsuche_kuerzer_prozent": [
+  63,
+  85
+ ],
+ "formularfehler": {
+  "faelle_je_art": 12,
+  "halbzuege": [
+   21,
+   41,
+   61
+  ],
+  "vergessen_ohne_reparatur": [
+   18,
+   55
+  ],
+  "vergessen_mit_knopf": [
+   43,
+   90
+  ],
+  "doppelt_ohne_reparatur": [
+   20,
+   57
+  ],
+  "doppelt_mit_knopf": [
+   45,
+   90
+  ],
+  "ohne_fehler": [
+   45,
+   90
+  ],
+  "doppelt_gestrichen_gleich_ohne_fehler": 12,
+  "vergessen_knopf_mindestens_wie_ohne_fehler": 6,
+  "vergessen_knopf_groesster_rueckstand": 19,
+  "vergessen_dann_pruefkarte": {
+   "faelle": 12,
+   "am_ende_falsch": 0,
+   "klicks": [
+    31,
+    73
+   ]
+  },
+  "fehlender_zug_selbst_getroffen": [
+   10,
+   32
+  ],
+  "ohne_fehler_unveraendert_varianten": [
+   12,
+   12
+  ],
+  "bestaetigung_aenderte_etwas": [
+   5,
+   171
+  ],
+  "breite_freie_zelle_richtig_normal_zehnfach": [
+   2121,
+   2125
+  ]
+ }
 }

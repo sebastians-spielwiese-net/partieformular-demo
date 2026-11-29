@@ -93,7 +93,7 @@ def _bild_laden(foto) -> Image.Image:
 
 
 def _bild_vergessen() -> None:
-    for k in ("pf_bild", "pf_bild_id", "pf_auto_id", "pf_bewerter", "pf_entschluesselt", "pf_dekodierer", "pf_fest", "pf_unsicher", "pf_auto_zeilen"):
+    for k in ("pf_bild", "pf_bild_id", "pf_auto_id", "pf_bewerter", "pf_entschluesselt", "pf_dekodierer", "pf_fest", "pf_unsicher", "pf_auto_zeilen", "pf_formular_verlauf", "pf_formular_meldung", "pf_vorschau", "pf_vorschau_schluessel"):
         st.session_state.pop(k, None)
 
 
@@ -116,6 +116,15 @@ def _raster() -> R.Raster:
                         zeilenlinien=vorlage["zeilenlinien"], bereinigen=vorlage["bereinigen"])
     return R.Raster(s["pf_r_links"] / 100, s["pf_r_oben"] / 100, s["pf_r_rechts"] / 100, s["pf_r_unten"] / 100, s["pf_r_drehung"], int(s["pf_r_zeilen"]),
                     int(s["pf_r_bloecke"]), (s["pf_r_nr"], s["pf_r_weiss"], s["pf_r_schwarz"]), bool(s["pf_r_einrasten"]), s.get("pf_r_ecken"))
+
+
+def _vorschau(bild: Image.Image, raster: R.Raster) -> Image.Image:
+    """Die Raster-Vorschau nur neu zeichnen, wenn sich Foto oder Raster ändern: Streamlit baut bei jedem Klick die ganze Seite neu auf, auch den zugeklappten Bereich."""
+    s = st.session_state
+    schluessel = (s.get("pf_bild_id"), repr(raster))
+    if s.get("pf_vorschau_schluessel") != schluessel:
+        s["pf_vorschau"], s["pf_vorschau_schluessel"] = R.vorschau(bild, raster), schluessel
+    return s["pf_vorschau"]
 
 
 def _raster_automatisch(bild: Image.Image) -> None:
@@ -143,6 +152,7 @@ def _entschluesseln(neu: bool = True) -> None:
         return
     if neu or s.get("pf_dekodierer") is None:
         s["pf_dekodierer"], s["pf_fest"] = LS.Dekodierer(bewerter.lesung), {}
+        s["pf_formular_verlauf"], s["pf_formular_meldung"] = [], ""
     d, fest = s["pf_dekodierer"], s["pf_fest"]
     start = time.time()
     entscheidungen = d.lauf(fest)
@@ -158,8 +168,17 @@ def _entschluesseln(neu: bool = True) -> None:
     _zeilen_setzen(zeilen)
     s["pf_auto_zeilen"] = [list(r) for r in s["pf_zeilen"]]
     s["pf_unsicher"] = {e.ply: e for e in entscheidungen if e.unsicher() and e.ply not in fest}
-    s["pf_entschluesselt"] = (f"Strahlsuche: {len(entscheidungen)} Halbzüge eingetragen, {len(s['pf_unsicher'])} davon sind nach dem Bild unsicher (Spalte „Bild“ in der Prüfung)"
-                              + (f"; {len(fest)} Zelle(n) bestätigt" if fest else "") + f" ({time.time() - start:.0f} s). Das sind Vorschläge: Prüfe sie unten unter „Unsichere Züge prüfen“ oder ändere falsche Zellen in der Tabelle und suche weiter.")
+    s["pf_halbzuege"] = len(entscheidungen)
+    _meldung(time.time() - start)
+
+
+def _meldung(dauer: float | None = None) -> None:
+    """Der Satz zum Stand der Suche über der Tabelle; `dauer` nur direkt nach einer Suche."""
+    s = st.session_state
+    fest = s.get("pf_fest", {})
+    s["pf_entschluesselt"] = (f"Strahlsuche: {s['pf_halbzuege']} Halbzüge eingetragen, {len(s['pf_unsicher'])} davon sind nach dem Bild unsicher (Spalte „Bild“ in der Prüfung)"
+                              + (f"; {len(fest)} Zelle(n) bestätigt" if fest else "") + (f" ({dauer:.0f} s)" if dauer is not None else "")
+                              + ". Das sind Vorschläge: Prüfe sie unten unter „Unsichere Züge prüfen“ oder ändere falsche Zellen in der Tabelle und suche weiter.")
 
 
 def _korrekturen() -> dict[int, str]:
@@ -182,21 +201,84 @@ def _nachsuchen() -> None:
     _entschluesseln(neu=False)
 
 
-def _bestaetigen(ply: int, text: str) -> None:
-    """Knopf der Prüfkarte: Der Zug gilt als bestätigt (zusammen mit noch nicht übernommenen Änderungen aus der Tabelle), und die Suche läuft ab dort neu."""
+def _bestaetigen(ply: int, text: str, eingetragen: bool = False) -> None:
+    """Knopf der Prüfkarte: Der Zug gilt als bestätigt (zusammen mit noch nicht übernommenen Änderungen aus der Tabelle). Ist es der eingetragene Zug (`eingetragen`),
+    wird die Bestätigung nur gemerkt, ohne neu zu suchen: Gesucht wird erst wieder bei einem anderen Zug, bei Änderungen in der Tabelle oder wenn kein Zug mehr offen ist."""
     s = st.session_state
-    vorher = dict(s.get("pf_fest", {}))
-    s["pf_fest"] = {**vorher, **_korrekturen(), ply: text}
+    vorher, offen_vorher = dict(s.get("pf_fest", {})), dict(s.get("pf_unsicher", {}))
+    korrekturen = _korrekturen()
+    s["pf_fest"] = {**vorher, **korrekturen, ply: text}
+    if eingetragen and not korrekturen:
+        s["pf_unsicher"] = {k: v for k, v in offen_vorher.items() if k != ply}
+        if s["pf_unsicher"]:
+            _meldung()
+            return
     with st.spinner("Suche weiter …"):
         _entschluesseln(neu=False)
     if s["pf_dekodierer"].gescheitert is not None:      # passt zu keiner Partie: die Bestätigung zurücknehmen, die Meldung dazu steht über der Tabelle
-        s["pf_fest"] = vorher
+        s["pf_fest"], s["pf_unsicher"] = vorher, offen_vorher
 
 
-def _bestaetigen_aus_liste(ply: int, key: str) -> None:
+def _bestaetigen_aus_liste(ply: int, key: str, eingetragen: str) -> None:
     wahl = st.session_state.get(key)
     if wahl:
-        _bestaetigen(ply, wahl)
+        _bestaetigen(ply, wahl, wahl == eingetragen)
+
+
+def _stelle(ply: int) -> str:
+    return f"{ply // 2 + 1}. {'Weiß' if ply % 2 == 0 else 'Schwarz'}"
+
+
+def _neu_aufsetzen(lesung: LS.FormularLesung, fest: dict, ab: int) -> bool:
+    """Sucht mit einer geänderten Zellfolge weiter; die Zellen vor `ab` sind dieselben, ihre Zwischenstände werden übernommen. Passt die neue Folge zu keiner Partie, bleibt alles wie vorher."""
+    s = st.session_state
+    vorher = {k: s.get(k) for k in ("pf_bewerter", "pf_dekodierer", "pf_fest")}
+    suche = LS.Dekodierer(lesung)
+    suche.uebernehmen(vorher["pf_dekodierer"], min(ab, len(suche.zellen)))
+    s["pf_bewerter"], s["pf_dekodierer"], s["pf_fest"] = LS.Bewerter(lesung), suche, fest
+    with st.spinner("Suche weiter …"):
+        _entschluesseln(neu=False)
+    if suche.gescheitert is not None:
+        for k, v in vorher.items():
+            s[k] = v
+        return False
+    return True
+
+
+def _formular_aendern(art: str, ply: int) -> None:
+    """Fehler auf dem Formular: `art` "fehlt" fügt vor der Zelle `ply` einen Halbzug ein, "streichen" nimmt die Zelle `ply` heraus. Alles dahinter rückt mit, auch die Zellbilder.
+    Bestätigungen vor der Stelle bleiben; ab der Stelle gelten sie nicht mehr, weil sie zur verschobenen Zählung gehören."""
+    s = st.session_state
+    lesung = s["pf_bewerter"].lesung
+    if ply >= len(lesung.zellen):
+        return
+    fest = {**s.get("pf_fest", {}), **_korrekturen()}
+    behalten = {k: v for k, v in fest.items() if k < ply}
+    neu = lesung.mit_freier_zelle(ply) if art == "fehlt" else lesung.ohne_zelle(ply)
+    if _neu_aufsetzen(neu, behalten, ply):
+        s["pf_formular_verlauf"] = s.get("pf_formular_verlauf", []) + [(lesung, fest)]
+        text = f"Bei {_stelle(ply)} ist ein fehlender Halbzug eingefügt" if art == "fehlt" else f"Die Zelle bei {_stelle(ply)} ist gestrichen"
+        weg = len(fest) - len(behalten)
+        s["pf_formular_meldung"] = text + "; ab dort ist neu gesucht." + (f" {weg} Bestätigung(en) ab dieser Stelle gelten nicht mehr." if weg else "")
+
+
+def _formular_aus_auswahl(art: str, key: str) -> None:
+    wahl = st.session_state.get(key)
+    if wahl is not None:
+        _formular_aendern(art, wahl)
+
+
+def _formular_zuruecknehmen() -> None:
+    s = st.session_state
+    verlauf = s.get("pf_formular_verlauf") or []
+    if not verlauf:
+        return
+    lesung, fest = verlauf[-1]
+    jetzt = s["pf_bewerter"].lesung.zellen
+    ab = next((i for i, (x, y) in enumerate(zip(lesung.zellen, jetzt)) if x.logp is not y.logp), min(len(lesung.zellen), len(jetzt)))
+    if _neu_aufsetzen(lesung, fest, ab):
+        s["pf_formular_verlauf"] = verlauf[:-1]
+        s["pf_formular_meldung"] = "Die letzte Änderung am Formular ist zurückgenommen."
 
 
 def _pruefkarte(offen: dict, zug, bewerter) -> None:
@@ -208,13 +290,14 @@ def _pruefkarte(offen: dict, zug, bewerter) -> None:
     if u.san not in legal:                              # die Tabelle davor wurde geändert, ohne neu zu suchen: die Vorschläge gehören zu einer anderen Stellung
         st.caption("Du hast weiter oben etwas geändert: Klick zuerst bei der Tabelle auf „Korrekturen übernehmen und weiter suchen“.")
         return
-    anteile = dict(u.bild_alternativen)
-    anteile[u.san] = u.zellanteil
+    anteile = {} if u.frei else {**dict(u.bild_alternativen), u.san: u.zellanteil}      # ohne Eintrag auf dem Formular gibt es keine Bildwerte
     kandidaten = list(dict.fromkeys([u.san] + [s for s, _ in u.bild_alternativen] + [s for s, _ in u.alternativen]))
     kandidaten = [s for s in kandidaten if s in legal][:MAX_PRUEF_KNOEPFE]
     with st.container(border=True):
         rest = "noch 1 unsicherer Zug" if len(offen) == 1 else f"noch {len(offen)} unsichere Züge"
-        st.markdown(f"**⚠ {zug.beschriftung}: Welcher Zug steht hier?** · {rest}")
+        st.markdown(f"**⚠ {zug.beschriftung}: {'Welcher Zug wurde hier gespielt?' if u.frei else 'Welcher Zug steht hier?'}** · {rest}")
+        if u.frei:
+            st.caption("Zu diesem Zug gibt es keinen lesbaren Eintrag. Der Vorschlag folgt allein aus den Zellen davor und dahinter.")
         brett, steuer = st.columns([2, 3])
         with brett:
             zuege = [legal[s] for s in kandidaten]
@@ -223,13 +306,21 @@ def _pruefkarte(offen: dict, zug, bewerter) -> None:
             st.caption(f"Stellung vor dem Zug, {B.SEITENNAMEN[zug.vor.am_zug]} ist am Zug. Pfeil: der eingetragene Zug, Ringe: die Zielfelder der Knöpfe.")
         with steuer:
             if bewerter is not None and bewerter.png(ply):
-                st.image(bewerter.png(ply), caption="So sieht die Zelle im Foto aus")
+                st.image(bewerter.png(ply), caption="Diese Zelle sieht leer aus" if u.frei else "So sieht die Zelle im Foto aus")
             for spalte, (i, san) in zip(st.columns(len(kandidaten)), enumerate(kandidaten)):
                 spalte.button(f"{'✔ ' if i == 0 else ''}{formular_san(san)}", key=f"pf_u_{v}_{ply}_{i}", type="primary" if i == 0 else "secondary", width="stretch",
-                              on_click=_bestaetigen, args=(ply, formular_san(san)), help=f"Nach dem Bild dieser Zelle {pct(anteile[san], 0)}." if san in anteile else "Ein Vorschlag aus der Suche.")
-            st.caption("Der erste Knopf (✔) ist der eingetragene Zug: Stimmt er, klick ihn an. Jeder Klick bestätigt den Zug, die App sucht von dort neu und zeigt den nächsten unsicheren.")
+                              on_click=_bestaetigen, args=(ply, formular_san(san), san == u.san), help=f"Nach dem Bild dieser Zelle {pct(anteile[san], 0)}." if san in anteile else "Ein Vorschlag aus der Suche.")
+            st.caption("Der erste Knopf (✔) ist der eingetragene Zug: Stimmt er, klick ihn an, dann kommt sofort der nächste. Wählst Du einen anderen Zug, sucht die App von dort neu. "
+                       "Sind alle geprüft, rechnet sie Deine Bestätigungen gemeinsam ein; dabei können einzelne Züge neu markiert werden.")
             st.selectbox("Keiner davon? Anderen Zug wählen", sorted((formular_san(s) for s in legal), key=lambda s: (s[0].isupper() is False, s)), index=None,
-                         placeholder=f"{len(legal)} legale Züge", key=f"pf_us_{v}_{ply}", on_change=_bestaetigen_aus_liste, args=(ply, f"pf_us_{v}_{ply}"))
+                         placeholder=f"{len(legal)} legale Züge", key=f"pf_us_{v}_{ply}", on_change=_bestaetigen_aus_liste, args=(ply, f"pf_us_{v}_{ply}", formular_san(u.san)))
+        if bewerter is not None and ply < len(bewerter.lesung.zellen):
+            st.markdown("Passt ab hier nichts mehr zum Foto? Dann ist auf dem Formular oft ein Zug vergessen oder doppelt notiert:")
+            a, b = st.columns(2)
+            a.button("Hier fehlt ein Zug", key=f"pf_fehlt_{v}_{ply}", on_click=_formular_aendern, args=("fehlt", ply), width="stretch",
+                     help="Vor dieser Zelle wurde ein Zug nicht notiert: Die Zelle gehört erst zum nächsten Halbzug. Die App fügt davor einen Halbzug ein und erschließt ihn aus den Nachbarzellen.")
+            b.button("Diese Zelle streichen", key=f"pf_weg_{v}_{ply}", on_click=_formular_aendern, args=("streichen", ply), width="stretch",
+                     help="Die Zelle ist doppelt notiert, durchgestrichen oder kein Zug: Die folgenden Zellen rücken um einen Halbzug nach vorn.")
         st.caption("Geh von oben nach unten vor: Ein falscher Zug zieht oft die folgenden mit. Steht weiter oben ein falscher Zug, der nicht markiert ist, ändere ihn in der Tabelle.")
 
 
@@ -411,7 +502,7 @@ with st.expander("Erweitert: Raster von Hand einstellen und neu lesen"):
         try:
             raster.pruefe()
             with vorschau:
-                st.image(R.vorschau(bild, raster), caption="Raster auf dem Formular", width="stretch")
+                st.image(_vorschau(bild, raster), caption="Raster auf dem Formular", width="stretch")
         except ValueError:
             raster = None
             vorschau.warning("Der Ausschnitt ist ungültig: Links muss kleiner sein als Rechts, Oben kleiner als Unten.")
@@ -471,23 +562,44 @@ else:
         st.caption(f"{C.STUFE_ICON['info']} {b.text}")
 
     probleme = p.probleme()
+    if st.session_state.get("pf_formular_meldung"):
+        st.info(st.session_state["pf_formular_meldung"])
+    if st.session_state.get("pf_formular_verlauf"):
+        st.button("Letzte Änderung am Formular zurücknehmen", key="pf_formular_zurueck", on_click=_formular_zuruecknehmen)
     if unsicher_bild and not probleme:
         st.subheader("Unsichere Züge prüfen")
         _pruefkarte(unsicher_bild, p.zuege[min(unsicher_bild)], bewerter)
     elif st.session_state.get("pf_fest") and not probleme:
         st.success("Alle markierten Züge sind geprüft. Auch ein nicht markierter Zug kann falsch sein: Vergleiche das PGN mit Deinem Formular.")
 
+    if bewerter is not None and st.session_state.get("pf_dekodierer") is not None and bewerter.lesung.zellen:
+        with st.expander("Ein Zug fehlt oder steht doppelt auf dem Formular (beliebige Stelle)"):
+            st.caption("Wähle die erste Stelle, an der die Zellen nicht mehr zur Partie passen.")
+            v = st.session_state["pf_v"]
+            anzahl = len(bewerter.lesung.zellen)
+            stelle = st.selectbox("Stelle", range(anzahl), index=None, key=f"pf_stelle_{v}", placeholder="Zug wählen",
+                                  format_func=lambda i: _stelle(i) + (f": {p.zuege[i].roh.strip()}" if i < len(p.zuege) and p.zuege[i].roh.strip() else ""))
+            if stelle is not None:
+                if bewerter.png(stelle):
+                    st.image(bewerter.png(stelle), caption="Die Zelle an dieser Stelle")
+                else:
+                    st.caption("An dieser Stelle gibt es keine Zelle im Foto.")
+            a, b = st.columns(2)
+            a.button("Davor fehlt ein Zug", key=f"pf_stelle_fehlt_{v}", on_click=_formular_aus_auswahl, args=("fehlt", f"pf_stelle_{v}"), disabled=stelle is None, width="stretch")
+            b.button("Diese Zelle ist zu viel", key=f"pf_stelle_weg_{v}", on_click=_formular_aus_auswahl, args=("streichen", f"pf_stelle_{v}"), disabled=stelle is None, width="stretch")
+
     st.toggle("Nur Auffälliges zeigen", key="pf_nur_auffaellig", help="Blendet Zellen aus, die in Ordnung und nach dem Bild sicher sind.")
     zeilen_tab = []
+    frei = {c.ply for c in bewerter.lesung.zellen if c.frei} if bewerter is not None else set()
     for e in p.zuege:
-        if st.session_state.get("pf_nur_auffaellig") and e.status in ("ok", "ergebnis", "leer") and e.ply not in unsicher_bild:
+        if st.session_state.get("pf_nur_auffaellig") and e.status in ("ok", "ergebnis", "leer") and e.ply not in unsicher_bild and e.ply not in frei:
             continue
         icon, wort = C.STATUS[e.status]
         hinweis = " · ".join(x.text for x in e.meldungen if x.stufe != "info" or e.status in ("hinweis", "unklar"))
         eintrag = {"Zug": e.beschriftung, "Formular": e.roh.strip() or "(leer)", "Status": f"{icon} {wort}"}
         if st.session_state.get("pf_unsicher") is not None:
             u = unsicher_bild.get(e.ply)
-            eintrag["Bild"] = ("✗ passt schlecht" if u.passt_schlecht() else "⚠ unsicher") if u else ""
+            eintrag["Bild"] = "○ kein Eintrag" if e.ply in frei else ("✗ passt schlecht" if u.passt_schlecht() else "⚠ unsicher") if u else ""
             if u:
                 hinweis = (hinweis + " · " if hinweis else "") + L.bild_hinweis(u, schreibweise)
         eintrag.update({"Hinweis": hinweis, "_s": e.status})
@@ -584,7 +696,10 @@ with st.expander("📖 So arbeitet die App und wo sie an Grenzen kommt"):
 * **Raster:** Die App sucht die gedruckten Zeilenlinien (auch bei Formularen ohne senkrechte Linien, etwa drei Blöcke zu 20 Zügen) und schneidet jede Zelle aus.
 * **Lesen:** Ein kleines Modell (CNN mit BiLSTM, auf Handschrift-Zellen und gerenderten Zügen trainiert) liest jede Zelle, englische und deutsche Figurenbuchstaben (S, L, T, D).
 * **Entschlüsseln:** Eine Strahlsuche über die ganze Partie nimmt den wahrscheinlichsten Verlauf, in dem jeder Zug legal ist. Ein falsch gelesener Zug, der die Folgezellen unmöglich macht, verliert gegen den richtigen.
-  Ein früher Fehler zieht aber spätere Züge mit. Unter „Unsichere Züge prüfen“ gehst Du die unsicheren Zellen von oben nach unten durch und klickst den richtigen Zug an; nach jedem Klick sucht die App von dort neu.
+  Ein früher Fehler zieht aber spätere Züge mit. Unter „Unsichere Züge prüfen“ gehst Du die unsicheren Zellen von oben nach unten durch und klickst den richtigen Zug an. Bestätigst Du den eingetragenen Zug, geht es
+  sofort weiter; wählst Du einen anderen, sucht die App von dort neu.
+* **Fehler auf dem Formular:** Eine einzelne leere Zelle zwischen beschriebenen überbrückt die App und erschließt den Zug aus den Nachbarzellen. Zwei leere Zellen nacheinander gelten als Ende der Partie.
+  Ist ein Zug vergessen oder doppelt notiert, passt dahinter fast nichts mehr: Das sagst Du der App mit „Hier fehlt ein Zug“ oder „Diese Zelle streichen“. Von selbst erkennt sie es nicht.
 * **Prüfen:** Jeder Zug wird gegen die Schachregeln geprüft (eigener Zuggenerator, gegen python-chess getestet). Mehrere mögliche Züge, ein unleserliches Zeichen oder ein Regelverstoß erscheinen unter „Nacharbeit“ mit Vorschlägen.
 * **Grenzen:** Handschrift verlässlich lesen kann die App nicht. Bleistift, Schreibschrift und fremde Schreiber sind schwer; echte deutsche Ligabögen hat das Modell kaum gesehen. Varianten, Kommentare und Zeitangaben werden nicht übernommen,
   nur die normale Grundstellung, kein Schach960. Das PGN ist UTF-8 und lässt sich in Lichess, Scid und ChessBase öffnen (in ChessBase und Scid nicht geprüft).

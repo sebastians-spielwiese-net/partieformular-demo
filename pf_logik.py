@@ -143,6 +143,9 @@ def bild_hinweis(u: LS.Entscheidung, schreibweise: str = "en") -> str:
     """Ein Satz zu einer markierten Zelle, passend zum Grund der Markierung: schlechte Passung, Bildanteil unter der Schwelle oder uneinige Suche.
     Züge stehen in der Schreibweise des Formulars (`schreibweise`: "de" oder "en")."""
     san = in_schreibweise(u.san, schreibweise)
+    if u.frei:
+        andere = ", ".join(f"{in_schreibweise(s, schreibweise)} ({_prozent(a)})" for s, a in u.alternativen if a >= 0.02)
+        return f"Zu diesem Zug gibt es keinen Eintrag: Die Suche schließt aus den Zellen davor und dahinter auf {san} ({_prozent(u.wahrscheinlichkeit)})" + (f", daneben {andere}" if andere else "") + "."
     nach_bild = [(in_schreibweise(s, schreibweise), a) for s, a in u.bild_alternativen if a >= 0.02]
     liste = ", ".join(f"{s} ({_prozent(a)})" for s, a in nach_bild)
     if u.passt_schlecht():

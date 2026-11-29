@@ -446,3 +446,202 @@ def test_app_linienformular_mit_perspektive_behaelt_die_ecken_und_laesst_sie_ver
     assert at.slider(key="pf_r_drehung").disabled, "die Entzerrung ersetzt die Drehung"
     next(b for b in at.button if b.label == "Entzerrung verwerfen, von Hand einstellen").click().run()
     assert not at.exception and at.session_state["pf_r_vorlage"] is None and not at.slider(key="pf_r_drehung").disabled
+
+
+# ------------------------------------------------------------------------------------------------- Fehler auf dem Formular: leere, vergessene und doppelte Einträge
+def muster(text: str) -> list:
+    """„##.##“ -> Zellen, beschrieben (#) oder leer (.)."""
+    return [L.ZellLesung(i, c == ".", logp=None if c == "." else np.zeros((1, len(C.ZEICHEN)))) for i, c in enumerate(text)]
+
+
+@pytest.mark.parametrize("folge, frei", [("##.##", [2]), ("#.##.##", [1, 4]), ("##.#", []), ("##.#.##", [4]), ("##..##", []), (".###", []), ("#####...###.#.##", [13])])
+def test_nur_eine_einzelne_leere_zelle_mit_zwei_beschriebenen_dahinter_wird_ueberbrueckt(folge, frei):
+    """Das letzte Muster gleicht dem Ende der zwei eigenen Blätter: drei leere Zellen nach dem Partieende, dahinter wieder Beschriebenes. Eine einzelne Lücke weit dahinter wird
+    zwar auch frei, die Suche endet aber schon vorher an den drei leeren Zellen."""
+    zellen = L.ueberbruecke(muster(folge))
+    if folge.startswith("#####..."):
+        assert next(c.ply for c in zellen if c.leer and not c.frei) == 5
+    assert [c.ply for c in zellen if c.frei] == frei
+    assert [c.leer for c in zellen] == [c == "." for c in folge], "eine überbrückte Zelle bleibt als leer erkennbar"
+
+
+def test_einfuegen_und_streichen_zaehlen_die_halbzuege_neu():
+    les = lesung_aus(OPER[:6])
+    mehr, weniger = les.mit_freier_zelle(2), les.ohne_zelle(2)
+    assert [c.ply for c in mehr.zellen] == list(range(7)) and mehr.zellen[2].frei and mehr.zellen[3].logp is les.zellen[2].logp
+    assert [c.ply for c in weniger.zellen] == list(range(5)) and weniger.zellen[2].logp is les.zellen[3].logp
+    assert [c.ply for c in les.zellen] == list(range(6)) and not any(c.frei for c in les.zellen), "die alte Lesung bleibt unverändert"
+
+
+def richtige(entscheidungen, sans=OPER):
+    return [e.san.rstrip("+#") == s.rstrip("+#") for e, s in zip(entscheidungen, sans)]
+
+
+@pytest.mark.parametrize("k", [5, 12, 20])
+def test_ueberbrueckte_leere_zelle_beendet_die_partie_nicht(k):
+    les = lesung_aus(OPER)
+    leer = L.ZellLesung(k, True)
+    zellen = les.zellen[:k] + [leer] + les.zellen[k + 1:]
+    assert len(L.dekodiere(L.FormularLesung(zellen))) == k, "ohne Überbrückung endet die Suche davor"
+    ent = L.dekodiere(L.FormularLesung(L.ueberbruecke(zellen)))
+    assert len(ent) == len(OPER) and [i for i, ok in enumerate(richtige(ent)) if not ok] in ([], [k])
+    assert ent[k].frei and ent[k].bild_alternativen == [] and ent[k].passung == 0.0 and not ent[k].passt_schlecht()
+    assert not any(e.frei for e in ent if e.ply != k)
+
+
+@pytest.mark.parametrize("k", [5, 12, 20])
+def test_vergessener_und_doppelter_zug_lassen_sich_reparieren(k):
+    vergessen = lesung_aus(OPER[:k] + OPER[k + 1:])                     # Zug k steht nirgends, alles dahinter ist einen Halbzug nach vorn gerückt
+    kaputt = L.dekodiere(vergessen)
+    assert sum(richtige(kaputt)) < len(OPER) - 5
+    heil = L.dekodiere(vergessen.mit_freier_zelle(k))
+    assert len(heil) == len(OPER) and [i for i, ok in enumerate(richtige(heil)) if not ok] in ([], [k])
+    doppelt = lesung_aus(OPER[:k + 1] + OPER[k:])
+    assert sum(richtige(L.dekodiere(doppelt))) < len(OPER) - 5
+    assert all(richtige(L.dekodiere(doppelt.ohne_zelle(k)))) and len(L.dekodiere(doppelt.ohne_zelle(k))) == len(OPER)
+
+
+@pytest.mark.parametrize("art, k", [("fehlt", 7), ("fehlt", 21), ("streichen", 9)])
+def test_uebernommenes_suchgedaechtnis_aendert_das_ergebnis_nicht(art, k):
+    """Nach dem Einfügen oder Streichen rechnet die App die Halbzüge davor nicht neu: Das muss dasselbe ergeben wie eine Suche von vorn."""
+    les = lesung_aus(OPER, unsicher=0.15, falsch=0.1, seed=3)
+    alt = L.Dekodierer(les)
+    alt.lauf({3: "d6"})
+    neu_les = les.mit_freier_zelle(k) if art == "fehlt" else les.ohne_zelle(k)
+    fest = {3: "d6", 4: "d4"}                                            # 4 ist neu bestätigt, die alte Suche kennt das noch nicht
+    uebernommen = L.Dekodierer(neu_les)
+    uebernommen.uebernehmen(alt, k)
+    assert len(uebernommen.strahlen) == k + 1
+    a, b = uebernommen.lauf(fest), L.Dekodierer(neu_les).lauf(fest)
+    assert [(e.san, e.wahrscheinlichkeit, e.zellanteil, e.passung, e.frei) for e in a] == [(e.san, e.wahrscheinlichkeit, e.zellanteil, e.passung, e.frei) for e in b]
+
+
+def test_hinweis_zu_einem_zug_ohne_eintrag():
+    import pf_logik as LG
+    u = L.Entscheidung(4, "Nf3", 0.6, [("Nc3", 0.3)], 0.04, [], 0.0, True)
+    satz = LG.bild_hinweis(u, "de")
+    assert satz.startswith("Zu diesem Zug gibt es keinen Eintrag") and "Sf3 (60 %)" in satz and "Sc3 (30 %)" in satz and "Bild" not in satz
+
+
+# ------------------------------------------------------------------------------------------------- App: gesammeltes Nachsuchen und die Knöpfe für Formularfehler
+def zaehle_suchen(monkeypatch) -> list:
+    laeufe = []
+    original = L.Dekodierer.lauf
+
+    def lauf(self, *a, **k):
+        laeufe.append(1)
+        return original(self, *a, **k)
+
+    monkeypatch.setattr(L.Dekodierer, "lauf", lauf)
+    return laeufe
+
+
+def test_app_bestaetigen_des_eingetragenen_zugs_sucht_erst_am_ende_neu(monkeypatch):
+    laeufe = zaehle_suchen(monkeypatch)
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    offen = len(at.session_state["pf_unsicher"])
+    assert offen >= 2 and len(laeufe) == 1
+    nach_jedem = []
+    for _ in range(len(OPER)):
+        if not _pruefknoepfe(at):
+            break
+        ply = _kartenzug(at)
+        vorher = [list(r) for r in at.session_state["pf_zeilen"]]
+        _pruefknoepfe(at)[0].click().run()                                # immer „der eingetragene Zug stimmt“
+        assert not at.exception, [e.value for e in at.exception]
+        assert ply in at.session_state["pf_fest"] and ply not in at.session_state["pf_unsicher"]
+        nach_jedem.append(len(laeufe))
+        if _pruefknoepfe(at):
+            assert [list(r) for r in at.session_state["pf_zeilen"]] == vorher, "ohne Suche ändert sich die Tabelle nicht"
+    assert nach_jedem[:-1] == [1] * (len(nach_jedem) - 1), "unterwegs wird nicht neu gesucht"
+    assert nach_jedem[-1] == 2, "am Ende werden die Bestätigungen einmal eingerechnet"
+
+
+def test_app_ein_anderer_zug_wird_sofort_neu_gesucht(monkeypatch):
+    laeufe = zaehle_suchen(monkeypatch)
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    for _ in range(len(OPER)):
+        if len(_pruefknoepfe(at)) > 1:
+            break
+        _pruefknoepfe(at)[0].click().run()
+    ply = _kartenzug(at)
+    vorher = len(laeufe)
+    anderer = _pruefknoepfe(at)[1]
+    anderer.click().run()
+    assert not at.exception and len(laeufe) == vorher + 1
+    if at.session_state["pf_dekodierer"].gescheitert is None:
+        assert at.session_state["pf_fest"][ply] == anderer.label
+
+
+def _stellen_wahl(at, ply):
+    v = at.session_state["pf_v"]
+    at.selectbox(key=f"pf_stelle_{v}").set_value(ply).run()
+    return at.session_state["pf_v"]
+
+
+def _zuege(at):
+    return [t for zeile in at.session_state["pf_zeilen"] for t in zeile if t]
+
+
+def _stimmt(ply, text):
+    return text.rstrip("+#").translate(str.maketrans("SLTD", "NBRQ")) == OPER[ply].rstrip("+#")
+
+
+@pytest.mark.parametrize("art", ["fehlt", "streichen"])
+def test_app_fehler_auf_dem_formular_beheben_und_zuruecknehmen(monkeypatch, art):
+    k = 12
+    auf_dem_blatt = OPER[:k] + OPER[k + 1:] if art == "fehlt" else OPER[:k + 1] + OPER[k:]
+    at = app_mit_foto(monkeypatch, dict(enumerate(auf_dem_blatt)))
+    kaputt = _zuege(at)
+    assert sum(_stimmt(i, t) for i, t in enumerate(kaputt[:len(OPER)])) < len(OPER) - 5
+    frei_vorher = [c.ply for c in at.session_state["pf_bewerter"].lesung.zellen if c.frei]
+    at.session_state["pf_fest"] = {2: "Sf3"}
+    v = _stellen_wahl(at, k)
+    at.button(key=f"pf_stelle_{'fehlt' if art == 'fehlt' else 'weg'}_{v}").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    heil = _zuege(at)
+    assert len(heil) == len(OPER) and [i for i, t in enumerate(heil) if not _stimmt(i, t)] in ([], [k])
+    assert at.session_state["pf_fest"] == {2: "Sf3"} and any("ab dort ist neu gesucht" in i.value for i in at.info)
+    zellen = at.session_state["pf_bewerter"].lesung.zellen                # das gezeichnete Blatt: auch die Felder hinter dem Matt gelten der App als beschrieben
+    assert [c.ply for c in zellen] == list(range(len(zellen))) and len(zellen) >= len(OPER)
+    if art == "fehlt":
+        assert at.session_state["pf_bewerter"].lesung.zellen[k].frei
+        tabelle = at.dataframe[-1].value
+        assert tabelle["Bild"].tolist().count("○ kein Eintrag") == 1
+    at.button(key="pf_formular_zurueck").click().run()
+    assert not at.exception and _zuege(at) == kaputt and at.session_state["pf_formular_verlauf"] == []
+    assert [c.ply for c in at.session_state["pf_bewerter"].lesung.zellen if c.frei] == frei_vorher
+
+
+def test_app_pruefkarte_hat_die_knoepfe_fuer_formularfehler_und_neu_lesen_setzt_zurueck(monkeypatch):
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    ply, v = _kartenzug(at), at.session_state["pf_v"]
+    zellen = len(at.session_state["pf_bewerter"].lesung.zellen)
+    at.button(key=f"pf_fehlt_{v}_{ply}").click().run()
+    assert not at.exception and len(at.session_state["pf_bewerter"].lesung.zellen) == zellen + 1 and len(at.session_state["pf_formular_verlauf"]) == 1
+    assert _kartenzug(at) <= ply and any("fehlender Halbzug eingefügt" in i.value for i in at.info)
+    next(b for b in at.button if b.label == "Mit diesem Raster neu lesen").click().run()
+    assert not at.exception and len(at.session_state["pf_bewerter"].lesung.zellen) == zellen and at.session_state["pf_formular_verlauf"] == []
+
+
+def test_app_bestaetigungen_ab_der_geaenderten_stelle_gelten_nicht_mehr(monkeypatch):
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)})
+    at.session_state["pf_fest"] = {2: "Sf3", 14: OPER[14]}
+    v = _stellen_wahl(at, 10)
+    at.button(key=f"pf_stelle_weg_{v}").click().run()
+    assert not at.exception and at.session_state["pf_fest"] == {2: "Sf3"}
+    assert any("1 Bestätigung(en) ab dieser Stelle gelten nicht mehr" in i.value for i in at.info)
+
+
+def test_app_zeichnet_die_raster_vorschau_nur_bei_geaendertem_raster_neu(monkeypatch):
+    gezeichnet = []
+    original = R.vorschau
+    monkeypatch.setattr(R, "vorschau", lambda bild, raster: gezeichnet.append(raster) or original(bild, raster))
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    vorher = len(gezeichnet)
+    assert vorher >= 1
+    _pruefknoepfe(at)[0].click().run()
+    at.run()
+    assert not at.exception and len(gezeichnet) == vorher, "ein Klick ohne Rasteränderung zeichnet nicht neu"
+    at.number_input(key="pf_r_zeilen").set_value(at.number_input(key="pf_r_zeilen").value - 1).run()
+    assert not at.exception and len(gezeichnet) == vorher + 1 and gezeichnet[-1].zeilen == gezeichnet[0].zeilen - 1

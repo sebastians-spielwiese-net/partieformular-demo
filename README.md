@@ -14,8 +14,9 @@ Lauffähig mit: `streamlit run app.py`
 * **Foto:** Die Auswahl erscheint erst nach einer Bestätigung zum Datenschutz. Die Datei wird nur im Browser gelesen, Namen schwärzt Du dort; danach läuft alles automatisch (Raster, Zellen lesen, Partie suchen). Kopfdaten für das PGN sind optional.
 * **Prüfung:** Jede Zelle bekommt einen Status: in Ordnung, bereinigt (genau ein Zug passt, die Schreibweise wurde geglättet), unklar, Regelverstoß oder nicht prüfbar (hinter einem Regelverstoß).
   Dazu eine Meldung zu jedem Fund, eine Tabelle mit Farben und, bei jeder Problemstelle, das Brett vor dem Zug mit den Kandidaten als Pfeilen.
-* **Markieren und weitersuchen:** Unsichere Zellen stehen mit „⚠ unsicher“ oder „✗ passt schlecht“ in der Prüfung, ein Hinweis nennt die erste Zelle zum Prüfen und den Beginn einer Fehlerkette. Korrigierte Zellen gelten als bestätigt, die Suche läuft ab dort neu.
-* **Unsichere Züge prüfen:** Die App zeigt einen markierten Zug nach dem anderen mit Stellung, Zellbild und Zügen zum Anklicken; nach jedem Klick sucht sie neu (Abschnitt „Foto lesen“).
+* **Markieren und weitersuchen:** Unsichere Zellen stehen mit „⚠ unsicher“ oder „✗ passt schlecht“ in der Prüfung, ein Hinweis nennt die erste Zelle zum Prüfen. Korrigierte Zellen gelten als bestätigt, die Suche läuft ab dort neu.
+* **Unsichere Züge prüfen:** Die App zeigt einen markierten Zug nach dem anderen mit Stellung, Zellbild und Zügen zum Anklicken. Bestätigst Du den eingetragenen Zug, geht es ohne neue Suche weiter (Abschnitt „Foto lesen“).
+* **Fehler auf dem Formular:** Eine einzelne leere Zelle überbrückt die App. Einen vergessenen oder doppelt notierten Zug meldest Du mit einem Knopf; jede solche Änderung lässt sich zurücknehmen.
 * **Nacharbeit:** Vorschläge übernehmen (der Zug wird in der Schreibweise des Formulars in die Zelle geschrieben, auf einem deutschen Formular also mit S, L, T, D), die Zelle selbst ändern, einen legalen Zug aus der Liste wählen, bei einem Zug nach dem Ende die Zellen leeren.
   Die gelesenen Züge stehen in einer Tabelle, die Du direkt ändern kannst; die Prüfung läuft sofort neu.
 * **PGN:** sieben Pflichtzeilen in Standardreihenfolge, Zugnummern, Zeilen bis 80 Zeichen, Bewertungszeichen als NAG. Ist alles geklärt: das PGN. Sonst die Wahl zwischen einem Teil-PGN (nur gesicherte Züge) und einem vorläufigen PGN (gewählte Vorschläge, unklare Stellen als Kommentar).
@@ -129,7 +130,7 @@ Die Zellbereinigung (Papierton abziehen, gedruckte Linien löschen, Schrift aufr
 
 **Strahlsuche über die ganze Partie** (`pf_lesen.dekodiere`): Statt jede Zelle für sich zu lesen, bewertet die App Zugfolgen. Jede Hypothese ist eine legale Zugfolge, ihre Punktzahl ist die Summe der Logwahrscheinlichkeiten, mit denen das Bild jeder Zelle zum Zug passt,
 und es bleiben die 100 besten Hypothesen je Halbzug. Ein falsch gelesener Zug, nach dem die Folgezellen nicht mehr passen, verliert so gegen den richtigen. Der **Strafdeckel** (12 in der Logwahrscheinlichkeit) begrenzt den Abzug für eine Zelle:
-Kein Zug wird in einer Stellung um mehr als diesen Wert schlechter gewertet als der beste Zug dort, damit eine unleserliche Zelle die Partie nicht abbricht. Eine beendete Partie (Matt, Patt) bleibt im Rennen und zahlt für weitere Zellen nur, was die Zelle als leer unwahrscheinlich ist.
+Kein Zug wird in einer Stellung um mehr als diesen Wert schlechter gewertet als der beste Zug dort, damit eine unleserliche Zelle die Partie nicht abbricht. Die Suche endet bei der ersten leeren Zelle, außer sie ist überbrückt (siehe „Fehler auf dem Formular“). Eine beendete Partie (Matt, Patt) bleibt im Rennen und zahlt für weitere Zellen nur, was die Zelle als leer unwahrscheinlich ist.
 
 **Korrigieren und weitersuchen** (`pf_lesen.Dekodierer`): Du änderst eine falsch gelesene Zelle in der Tabelle und startest die Nachsuche. Die geänderten Zellen gelten als bestätigt: Dort zählen nur Züge, die zum Text passen (`pf_pruefung.passende`), und die Zelle kostet nichts.
 Die Suche merkt sich die Strahlen aller Halbzüge und setzt bei der ersten geänderten Zelle neu an; die legalen Züge je Stellung und die Bildwerte je Zug werden ebenfalls gemerkt. Ein richtiger Zug macht oft die Zellen dahinter eindeutig.
@@ -139,16 +140,31 @@ Der Strahl hat 100 statt 300 Hypothesen, das ist schneller. Mehr Breite hilft am
 unter 0,95 heißt „⚠ unsicher“) und die **Passung** (log-Wahrscheinlichkeit des Zugs zum Bild minus die des wahrscheinlichsten Zeichenpfads; unter −3 heißt „✗ passt schlecht“). Die Schwellen sind an einem einzigen Scan gewählt. Die Spalte „Bild“ der Prüfung zeigt die Stufe, der Hinweis die Alternativen mit ihren Anteilen,
 und „Datenbanktauglich“ erscheint nur, wenn keine Zelle als unsicher markiert ist.
 
-**Unsichere Züge prüfen:** Solange Züge markiert sind, zeigt die App den ersten davon von oben: die Stellung davor, das Bild der Zelle und bis zu vier Züge zum Anklicken (der eingetragene zuerst, dann die nächstbesten nach Bild und Suche), dazu eine Liste aller legalen Züge. Jeder Klick bestätigt den Zug, die Suche läuft von dort neu, und der nächste markierte Zug erscheint. Durchgespielt mit der richtigen Antwort bei jedem Klick (`data/messung_eigenes_foto.json`, 4 Bildvarianten der zwei Blätter) war die Partie am Ende jedes Mal vollständig richtig:
+**Unsichere Züge prüfen:** Solange Züge markiert sind, zeigt die App den ersten davon von oben: die Stellung davor, das Bild der Zelle und bis zu vier Züge zum Anklicken (der eingetragene zuerst, dann die nächstbesten nach Bild und Suche), dazu eine Liste aller legalen Züge. **Bestätigst Du den eingetragenen Zug, sucht die App nicht neu,** sondern merkt sich die Bestätigung. Gesucht wird erst wieder, wenn Du einen anderen Zug wählst, die Tabelle änderst oder kein markierter Zug mehr offen ist; dann zählen alle gesammelten Bestätigungen. Eine sofortige Suche nach jeder Bestätigung änderte vor diesem Umbau nur in 5 von 171 Fällen an anderen Zügen etwas. Beim Durchspielen derselben vier Varianten war die Rechenzeit der Nachsuchen gesammelt 63 bis 85 % kürzer (je ein Lauf auf einem mitbenutzten Rechner). Auch ohne Suche baut Streamlit die Seite bei jedem Klick neu auf; die Raster-Vorschau wird dabei nur noch neu gezeichnet, wenn sich Foto oder Raster ändern. Durchgespielt mit der richtigen Antwort bei jedem Klick (`data/messung_eigenes_foto.json`) war die Partie am Ende jedes Mal vollständig richtig:
 
-| Variante | Klicks | davon „der eingetragene Zug stimmt“ | richtiger Zug auf einem der Knöpfe | Partie richtig nach |
+| Variante | Klicks | davon „der eingetragene Zug stimmt“ | richtiger Zug auf einem der Knöpfe | Suchläufe statt einer je Klick |
 |---|---|---|---|---|
-| Foto, Originalgröße | 31 | 25 | 30 von 31 | 27 Klicks |
-| Foto, um 1° gedreht | 39 | 37 | 39 von 39 | 16 Klicks |
-| Scan, Originalgröße | 68 | 54 | 64 von 68 | 68 Klicks |
-| Scan, andere Bildhöhe | 71 | 55 | 67 von 71 | 71 Klicks |
+| Foto, Originalgröße | 31 | 24 | 30 von 31 | 31 auf 8 |
+| Foto, um 1° gedreht | 39 | 37 | 39 von 39 | 39 auf 3 |
+| Scan, Originalgröße | 69 | 56 | 65 von 69 | 69 auf 13 |
+| Scan, andere Bildhöhe | 72 | 56 | 68 von 72 | 72 auf 16 |
 
 Dass am Ende nichts falsch bleibt, ist an diesen vier Läufen gemessen, nicht garantiert: Ein falscher Zug ohne Markierung kann stehen bleiben, und die App sagt das.
+
+**Fehler auf dem Formular** (`pf_lesen.ueberbruecke`, `mit_freier_zelle`, `ohne_zelle`): Die Suche ordnet jeder Zelle einen Halbzug zu. Vorher beendete eine leere Zelle die Partie, und hinter einem vergessenen oder doppelt notierten Zug war fast alles falsch.
+* **Eine einzelne leere Zelle** zwischen beschriebenen wird überbrückt, wenn mindestens zwei beschriebene folgen: Dort ist jeder legale Zug ohne Abzug möglich. Zwei oder mehr leere Zellen bleiben das Ende; auf den zwei eigenen Blättern folgen auf den letzten Zug drei leere Zellen und danach wieder Beschriebenes.
+* **Zwei Knöpfe** in der Prüfkarte und unter ihr für jede Stelle: „Hier fehlt ein Zug“ fügt davor einen Halbzug ein, „Diese Zelle streichen“ nimmt die Zelle heraus. Alles dahinter rückt mit, auch die Zellbilder; Bestätigungen ab der Stelle gelten nicht mehr. Die Zwischenstände der Suche davor werden übernommen (das Ergebnis ist dasselbe wie bei einer Suche von vorn). Jede Änderung lässt sich zurücknehmen.
+* **Ein Halbzug ohne Eintrag** steht in der Spalte „Bild“ als „○ kein Eintrag“ und wird wie jeder unsichere Zug zur Prüfung vorgelegt. Die Suche rät ihn oft falsch: In 32 nachgestellten Fällen (4 Varianten, 8 Stellen) traf sie den fehlenden Zug selbst in 10. Die Karte zeigt dann manchmal nur einen Vorschlag, die Liste aller legalen Züge steht darunter. Zehnmal so viele Hypothesen an dieser Stelle brachten zusammen nur 4 richtige Halbzüge mehr (2125 statt 2121).
+
+Nachgestellt an den gespeicherten Lesungen der zwei eigenen Blätter (12 Fälle je Art: 4 Varianten, Fehler bei Halbzug 21, 41 oder 61), **repariert an der richtigen Stelle**; richtige Halbzüge von 95, ohne Fehler 45 bis 90:
+
+| Fehler auf dem Formular | ohne Reparatur | mit dem Knopf, direkt danach |
+|---|---|---|
+| Zug vergessen | 18 bis 55 | 43 bis 90 |
+| Zug doppelt notiert | 20 bis 57 | 45 bis 90 |
+
+Nach dem Streichen war es in 12 von 12 Fällen genau so gut wie ohne Fehler. Nach dem Einfügen war es das nur in 6 Fällen oder besser, sonst fehlten bis zu 19 richtige Halbzüge. Ging es danach mit der Prüfkarte und stets richtiger Antwort weiter, war die Partie in allen 12 Fällen am Ende vollständig richtig (31 bis 73 Klicks). Eine überbrückte leere Zelle an derselben Stelle ergab dieselben Zahlen wie das Einfügen.
+**Grenzen:** Die Stelle muss der Mensch finden; die App erkennt von selbst nicht, dass ein Zug fehlt oder doppelt steht. Die Fehler sind künstlich nachgestellt, kein echtes Blatt mit einem solchen Fehler ist gemessen. Ohne Fehler ändert sich nichts: Alle 12 gespeicherten Varianten ergaben dieselben Züge und Zellanteile wie vorher.
 
 **Wo anfangen:** Spätere Fehler sind oft Folgen früherer, deshalb nennt die App immer die erste markierte Zelle. In den 12 Varianten der Tabelle oben war die erste falsche Zelle jedes Mal markiert; von zusammen 311 falschen Halbzügen waren 288 markiert, aber nur 288 der 672 markierten waren falsch. Eine frühere Fassung vermutete außerdem, ab welchem Zug ein früherer Fehler die Ursache ist, und riet, bei der ersten Zelle zu beginnen, die „schlecht passt“. Beides ist entfernt: Von den ausprobierten Regeln traf keine den ersten Fehler verlässlich, und beim Scan lag die erste schlecht passende Zelle in allen 6 Varianten hinter dem ersten Fehler.
 
@@ -274,6 +290,7 @@ Das Raster ist der empfindlichste Teil: Mit der alten Voreinstellung lag nur etw
 * **Verlässlich Handschrift lesen.** „Foto lesen“ ist ein Gerüst mit einem kleinen Modell: Auf Blättern fremder Schreiber liest es etwa 6 von 10 Zellen ganz richtig, und echte deutsche Ligabögen hat es nie gesehen (deutsche Buchstaben kennt es aus eingesetzten Handschrift-Buchstaben und Schriften). An einem eigenen Ligaformular in Bleistift-Schreibschrift setzt die Strahlsuche 65 von 95 Halbzügen richtig (siehe oben), in anderen Bildvarianten desselben Blatts weniger; auf anderen Formularen ist es nicht gemessen. Das Raster findet die App nur bei gedruckten Zeilenlinien.
 * **Varianten, Kommentare, Uhrzeiten** des Formulars. Text mit Klammern wird gelesen, die Klammern gehen verloren (mit Hinweis).
 * **Andere Ausgangsstellungen:** nur die normale Grundstellung, kein Schach960, keine Partie ab FEN.
+* **Fehlende oder doppelte Züge selbst erkennen.** Die Stelle muss der Mensch finden und mit einem Knopf melden.
 * **Mehrere Fehler auf einmal.** Die Auflösung der Unklarheiten ist für eine einzelne Störung gemessen. Gibt es mehrere, stehen die Kandidaten trotzdem da, aber die Fortsetzung kann sich an einer zweiten Störung totlaufen; ein Regelverstoß stoppt die Prüfung, bis er behoben ist.
 * **Remis auf Antrag** (dreifache Wiederholung, 50 Züge) wird nur beim Abgleich mit dem Ergebnis erwähnt.
 * **PGN in ChessBase und Scid geöffnet:** nicht geprüft. Das PGN ist UTF-8 und wird in den Tests von python-chess gelesen.

@@ -270,5 +270,25 @@ def test_messung_eigenes_foto_steht_in_der_readme():
     assert (f"In den {mk['varianten']} Varianten der Tabelle oben war die erste falsche Zelle jedes Mal markiert; von zusammen {mk['falsch']} falschen Halbzügen waren {mk['falsch_markiert']} markiert, "
             f"aber nur {mk['falsch_markiert']} der {mk['markiert']} markierten waren falsch.") in README
     for lauf in m["pruefkarte"]:
-        assert lauf["am_ende_falsch"] == 0
-        assert f"| {lauf['name']} | {lauf['klicks']} | {lauf['stimmt']} | {lauf['auf_knopf']} von {lauf['klicks']} | {lauf['richtig_nach']} Klicks |" in README
+        assert lauf["am_ende_falsch"] == 0 and lauf["suchen"] < lauf["klicks"]
+        assert f"| {lauf['name']} | {lauf['klicks']} | {lauf['stimmt']} | {lauf['auf_knopf']} von {lauf['klicks']} | {lauf['klicks']} auf {lauf['suchen']} |" in README
+    k = m["nachsuche_kuerzer_prozent"]
+    assert f"gesammelt {k[0]} bis {k[1]} % kürzer" in README
+    f = m["formularfehler"]
+    spanne_f = lambda x: f"{x[0]} bis {x[1]}"  # noqa: E731
+    assert f"| Zug vergessen | {spanne_f(f['vergessen_ohne_reparatur'])} | {spanne_f(f['vergessen_mit_knopf'])} |" in README
+    assert f"| Zug doppelt notiert | {spanne_f(f['doppelt_ohne_reparatur'])} | {spanne_f(f['doppelt_mit_knopf'])} |" in README
+    assert f"ohne Fehler {spanne_f(f['ohne_fehler'])}:" in README
+    assert f"in {f['doppelt_gestrichen_gleich_ohne_fehler']} von {f['faelle_je_art']} Fällen genau so gut wie ohne Fehler" in README
+    assert (f"nur in {f['vergessen_knopf_mindestens_wie_ohne_fehler']} Fällen oder besser, sonst fehlten bis zu {f['vergessen_knopf_groesster_rueckstand']} richtige Halbzüge") in README
+    d = f["vergessen_dann_pruefkarte"]
+    assert d["am_ende_falsch"] == 0 and f"in allen {d['faelle']} Fällen am Ende vollständig richtig ({spanne_f(d['klicks'])} Klicks)" in README
+    g, n = f["fehlender_zug_selbst_getroffen"]
+    assert f"In {n} nachgestellten Fällen (4 Varianten, 8 Stellen) traf sie den fehlenden Zug selbst in {g}." in README
+    assert f"Alle {f['ohne_fehler_unveraendert_varianten'][1]} gespeicherten Varianten ergaben dieselben Züge und Zellanteile wie vorher." in README
+    a, b = f["bestaetigung_aenderte_etwas"]
+    assert f"nur in {a} von {b} Fällen an anderen Zügen etwas" in README
+    schmal, breit = f["breite_freie_zelle_richtig_normal_zehnfach"]
+    assert f"brachten zusammen nur {breit - schmal} richtige Halbzüge mehr ({breit} statt {schmal})" in README
+    import pf_lesen
+    assert pf_lesen.NACH_LUECKE == 2 and "wenn mindestens zwei beschriebene folgen" in README
