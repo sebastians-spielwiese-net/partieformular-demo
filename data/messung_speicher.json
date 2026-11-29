@@ -1,0 +1,21 @@
+{
+  "hinweis": "Nur Summenzahlen. Gemessen am eigenen Handyfoto (101 beschriebene Zellen, Bild nicht im Repository) auf einem Rechner mit 16 Kernen: Windows und Docker (Linux, Python 3.12, onnxruntime 1.32.0). Nicht in der Cloud gemessen.",
+  "datum": "2026-11-29",
+  "stapel_vorher": 60,
+  "stapel_jetzt": 30,
+  "beschriebene_zellen": 101,
+  "ausgabe_bitgleiche_zellen": [102, 102],
+  "spitze_mb": {
+    "bedeutung": "Spitzenspeicher des ganzen Prozesses; je Fall der größere Wert aus zwei Läufen",
+    "ein_lesen": {"windows": {"60": 1104, "30": 530}, "linux": {"60": 1136, "30": 565}},
+    "zwei_zugleich": {"windows": {"60": 1495, "30": 729}, "linux": {"60": 1575, "30": 842}},
+    "zweites_modellobjekt_dazu": {"windows": {"60": 2441, "30": 1120}, "linux": {"60": 2584, "30": 1271}}
+  },
+  "modellzeit_30_gegen_60_prozent": {
+    "bedeutung": "Nur Modellzeit, gleiche Bildpakete, wechselnde Reihenfolge; Abweichung je Runde als [Median, kleinste, größte]",
+    "windows": {"runden": 7, "abweichung": [6, -27, 13]},
+    "linux": {"runden": 7, "abweichung": [5, -5, 16]},
+    "linux_2_kerne": {"runden": 7, "abweichung": [9, -31, 20]},
+    "linux_2_kerne_2_threads": {"runden": 5, "abweichung": [0, -12, 18]}
+  }
+}

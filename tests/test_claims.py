@@ -292,3 +292,29 @@ def test_messung_eigenes_foto_steht_in_der_readme():
     assert f"brachten zusammen nur {breit - schmal} richtige Halbzüge mehr ({breit} statt {schmal})" in README
     import pf_lesen
     assert pf_lesen.NACH_LUECKE == 2 and "wenn mindestens zwei beschriebene folgen" in README
+
+
+def test_messung_speicher_steht_in_der_readme_und_passt_zur_stapelgroesse():
+    """Die README-Zahlen zum Speicher kommen aus data/messung_speicher.json, und gemessen wurde die Stapelgröße, die die App benutzt."""
+    import pf_erkenner
+    m = json.loads((WURZEL / "data" / "messung_speicher.json").read_text(encoding="utf-8"))
+    alt, neu = str(m["stapel_vorher"]), str(m["stapel_jetzt"])
+    assert pf_erkenner.STAPEL == m["stapel_jetzt"]
+    assert f"Mit {neu} statt {alt} Bildern je Durchlauf" in README and f"({m['beschriebene_zellen']} beschriebene Zellen) etwa halb so groß" in README
+    namen = {"ein_lesen": "ein Lesen", "zwei_zugleich": "zwei Lesungen zugleich", "zweites_modellobjekt_dazu": "dazu ein zweites Modellobjekt"}
+    for schluessel, name in namen.items():
+        w, lx = m["spitze_mb"][schluessel]["windows"], m["spitze_mb"][schluessel]["linux"]
+        assert f"| {name} | {w[alt]} → {w[neu]} | {lx[alt]} → {lx[neu]} |" in README
+        assert all(0.4 < s[neu] / s[alt] < 0.55 for s in (w, lx)), "„etwa halb so groß“"
+    gleich, alle = m["ausgabe_bitgleiche_zellen"]
+    assert gleich == alle and f"bei {gleich} von {alle} Zellen bitgleich" in README
+
+    def spanne(art):
+        _, kleinste, groesste = m["modellzeit_30_gegen_60_prozent"][art]["abweichung"]
+        return f"{kleinste} bis +{groesste} %".replace("-", "−")
+
+    zeit = {art: wert["abweichung"][0] for art, wert in m["modellzeit_30_gegen_60_prozent"].items() if art != "bedeutung"}
+    assert f"unter Windows um {zeit['windows']} % höher (einzelne Runden {spanne('windows')})" in README
+    assert f"unter Linux um {zeit['linux']} % ({spanne('linux')})" in README
+    assert f"in einem Container mit 2 Kernen um {zeit['linux_2_kerne']} % ({spanne('linux_2_kerne')})" in README
+    assert f"gleichauf ({zeit['linux_2_kerne_2_threads']} %; {spanne('linux_2_kerne_2_threads')}, " in README

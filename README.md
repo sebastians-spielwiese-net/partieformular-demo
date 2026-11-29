@@ -104,7 +104,17 @@ Ein Formular, bei dem die Nummern fehlen oder verdeckt sind (auch durch eine zu 
 
 **Drei Fassungen je Zelle** (`pf_raster.zellvarianten`, nur Linienformular): wie oben, mit um 8 % breiterem rechten Rand (Schrift läuft oft über das Linienende hinaus) und ohne die gedruckte Linie (neben ihr verliert blasse Schrift beim Spreizen des Kontrasts). Der Leser mittelt die Wahrscheinlichkeiten; das ist etwa die dreifache Rechenarbeit für das Modell.
 
-**Tempo ohne Verlust:** Das Modell bekommt bis zu 60 Bilder auf einmal (`pf_erkenner.STAPEL`), und die Suche bewertet alle Züge eines Halbzugs in einem gemeinsamen CTC-Durchlauf (`pf_ctc.logwahrscheinlichkeiten`). Auf beiden Blättern unten waren Verteilungen, Entscheidungen und Nachsuche vor und nach diesem Umbau bitgleich. In 4 abwechselnden Messungen (zwei Blätter, je zweimal) war die erste Suche 49 bis 67 % kürzer. Die Lesezeit schwankte dabei wegen anderer Rechnungen auf demselben Rechner zu stark für eine Angabe; das Modell allein brauchte in einer Einzelmessung mit Stapeln rund 30 % weniger Zeit. In der Cloud ist nichts davon gemessen.
+**Tempo ohne Verlust:** Das Modell bekommt mehrere Bilder auf einmal (`pf_erkenner.STAPEL`, zuerst bis zu 60, jetzt 30; siehe „Speicher“), und die Suche bewertet alle Züge eines Halbzugs in einem gemeinsamen CTC-Durchlauf (`pf_ctc.logwahrscheinlichkeiten`). Auf beiden Blättern unten waren Verteilungen, Entscheidungen und Nachsuche vor und nach diesem Umbau bitgleich. In 4 abwechselnden Messungen (zwei Blätter, je zweimal) war die erste Suche 49 bis 67 % kürzer. Die Lesezeit schwankte dabei wegen anderer Rechnungen auf demselben Rechner zu stark für eine Angabe; das Modell allein brauchte in einer Einzelmessung mit Stapeln rund 30 % weniger Zeit. In der Cloud ist nichts davon gemessen.
+
+**Speicher** (`data/messung_speicher.json`, nur Summenzahlen): Mit 30 statt 60 Bildern je Durchlauf ist die Speicherspitze beim Lesen des Handyfotos unten (101 beschriebene Zellen) etwa halb so groß. Spitzenspeicher des ganzen Prozesses in MB, je der größere Wert aus zwei Läufen:
+
+| Fall | Windows: 60 → 30 | Linux: 60 → 30 |
+|---|---|---|
+| ein Lesen | 1104 → 530 | 1136 → 565 |
+| zwei Lesungen zugleich | 1495 → 729 | 1575 → 842 |
+| dazu ein zweites Modellobjekt | 2441 → 1120 | 2584 → 1271 |
+
+Die Modellausgabe blieb bei 102 von 102 Zellen bitgleich. Die Modellzeit allein lag mit 30 gegen 60 im Median je Runde unter Windows um 6 % höher (einzelne Runden −27 bis +13 %), unter Linux um 5 % (−5 bis +16 %) und in einem Container mit 2 Kernen um 9 % (−31 bis +20 %), jeweils in 7 Runden. Mit zusätzlich auf 2 begrenzter Threadzahl lagen beide im Median gleichauf (0 %; −12 bis +18 %, 5 Runden). Die Schwankung je Runde ist größer als diese Unterschiede; „ohne jeden Tempoverlust“ belegt das nicht. Gemessen auf einem Rechner mit 16 Kernen und in Docker (Python 3.12), nicht in der Cloud.
 
 **Messung an zwei eigenen Blättern** (`data/messung_eigenes_foto.json`, nur Summenzahlen; Bilder und Züge sind nicht im Repository): dieselbe Partie mit 95 Halbzügen auf zwei Formularen mit drei Blöcken zu 20 Zeilen, einmal als Handyfoto (Kugelschreiber, hinter fast jedem Zug eine Restzeit), einmal als Scan (blasser Bleistift, ohne Restzeiten; der Scan des folgenden Abschnitts).
 Beim Foto fand der frühere Stand an dieser Kopie 19 Zeilen je Block, und die Strahlsuche setzte 11 von 95 Halbzügen richtig. Mit allen 20 Zeilen, aber altem Zuschnitt, waren es 40, mit dem neuen Zuschnitt 84, mit den drei Fassungen 89; mit der Perspektiventzerrung, die auch bei diesem leicht gekippten Foto greift, sind es in der Originalgröße 84. Betrachtet man jede Zelle allein in der richtigen Stellung, steht der wahre Zug in 88 statt 71 von 95 Fällen auf Rang 1.

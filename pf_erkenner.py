@@ -28,7 +28,7 @@ ORIGINAL_SHA256 = "79b59131dc92eebba8d609ff950cd8af78de2214b037acc20432e904bbe96
 ORIGINAL_BYTES = 43266310
 # Test-Time-Augmentation: dieselbe Zelle leicht verschoben (Pixel) und gestreckt (Faktor) lesen, die Wahrscheinlichkeiten mitteln
 TTA_VARIANTEN = [(0, 1.0), (-6, 1.0), (6, 1.0), (0, 0.92), (0, 1.08)]
-STAPEL = 60                     # Bilder je Durchlauf durch das Modell (gemessen: ab etwa 20 kaum noch Unterschied)
+STAPEL = 30                     # Bilder je Durchlauf durch das Modell; der Speicherbedarf wächst mit dieser Zahl (data/messung_speicher.json)
 
 
 class Erkenner:
