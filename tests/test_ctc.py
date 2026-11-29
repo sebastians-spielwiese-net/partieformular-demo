@@ -81,3 +81,25 @@ def test_als_logp_formen():
 @pytest.mark.skipif(not DATEN.exists(), reason="Datensatz und Modell liegen nur lokal unter _daten_spielwiese")
 def test_zeichensatz_gleich_modellkonfiguration():
     assert json.loads(DATEN.read_text(encoding="utf-8"))["charset"] == C.ZEICHEN_ORIGINAL == C.ZEICHEN[:28] and C.ZEICHEN[28:] == ["S", "L", "T", "D"]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_viele_folgen_auf_einmal_gleich_einzeln(seed):
+    """Orakel ist das einzelne Vorwärtsverfahren, das oben gegen die Brute-Force-Summe geprüft ist: gemischte Längen, Wiederholungen, die leere und zu lange Folgen."""
+    rng = np.random.default_rng(seed)
+    T, K = int(rng.integers(3, 12)), 6
+    logp = zufalls_logp(T, K, seed)
+    ziele = [[], [1], [1, 1], [2, 2, 2], [1, 2, 1], [3] * (T + 2), list(range(1, 6))]
+    ziele += [[int(c) for c in rng.integers(1, K, size=int(rng.integers(1, 9)))] for _ in range(40)]
+    viele = C.logwahrscheinlichkeiten(logp, ziele)
+    einzeln = np.array([C.logwahrscheinlichkeit(logp, z) for z in ziele])
+    assert viele.shape == einzeln.shape
+    unmoeglich = einzeln < -1e20
+    assert np.array_equal(viele < -1e20, unmoeglich)
+    assert viele[~unmoeglich] == pytest.approx(einzeln[~unmoeglich], abs=1e-12)
+
+
+def test_viele_folgen_mit_nur_leeren_oder_gar_keiner():
+    logp = zufalls_logp(5, 4, 1)
+    assert C.logwahrscheinlichkeiten(logp, []).shape == (0,)
+    assert C.logwahrscheinlichkeiten(logp, [[], []]) == pytest.approx([logp[:, 0].sum()] * 2)

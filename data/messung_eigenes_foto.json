@@ -4,12 +4,164 @@
  "zeilen_frueher": 19,
  "strahlsuche_richtig_frueher": 11,
  "strahlsuche_richtig_alter_zuschnitt": 40,
- "strahlsuche_richtig": 84,
+ "strahlsuche_richtig_eine_fassung": 84,
+ "strahlsuche_richtig": 89,
  "rang1_alter_zuschnitt": 71,
- "rang1": 86,
- "varianten": [90, 73, 85, 81, 74],
- "hcs_zellen_ohne_restzeit": 500,
- "hcs_schnitte": 8,
+ "rang1": 88,
+ "varianten": {
+  "foto_alt": {
+   "rang1": [
+    2,
+    28,
+    2,
+    20,
+    4,
+    27
+   ],
+   "suche": [
+    0,
+    1,
+    19,
+    23,
+    0,
+    11
+   ]
+  },
+  "foto_neu": {
+   "rang1": [
+    90,
+    86,
+    90,
+    87,
+    86,
+    88
+   ],
+   "suche": [
+    89,
+    77,
+    90,
+    90,
+    77,
+    84
+   ]
+  },
+  "scan_alt": {
+   "rang1": [
+    1,
+    70,
+    68,
+    69,
+    67,
+    67
+   ],
+   "suche": [
+    1,
+    43,
+    40,
+    34,
+    38,
+    41
+   ]
+  },
+  "scan_neu": {
+   "rang1": [
+    72,
+    73,
+    73,
+    74,
+    76,
+    75
+   ],
+   "suche": [
+    51,
+    63,
+    45,
+    51,
+    49,
+    63
+   ]
+  }
+ },
+ "scan_uhrzeit_schnitte_je_zelle": 13,
+ "scan_beschrieben": 102,
+ "foto_uhrzeit_schnitte_je_zelle": 73,
+ "foto_beschrieben": 101,
  "hcs_blaetter": 206,
- "hcs_blaetter_raster_abweichend": 0
+ "hcs_blaetter_raster_abweichend": 0,
+ "strahlsuche_richtig_mit_entzerrung": 84,
+ "seitlich": {
+  "foto": {
+   "ohne": [
+    0,
+    0,
+    1,
+    0
+   ],
+   "mit": [
+    90,
+    85,
+    86,
+    89
+   ]
+  },
+  "scan": {
+   "ohne": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "mit": [
+    58,
+    41,
+    44,
+    47
+   ]
+  }
+ },
+ "suche_kuerzer_prozent": [
+  49,
+  67
+ ],
+ "markierung": {
+  "varianten": 12,
+  "erste_falsche_markiert": 12,
+  "falsch": 311,
+  "falsch_markiert": 288,
+  "markiert": 672
+ },
+ "pruefkarte": [
+  {
+   "name": "Foto, Originalgr\u00f6\u00dfe",
+   "klicks": 31,
+   "stimmt": 25,
+   "auf_knopf": 30,
+   "richtig_nach": 27,
+   "am_ende_falsch": 0
+  },
+  {
+   "name": "Foto, um 1\u00b0 gedreht",
+   "klicks": 39,
+   "stimmt": 37,
+   "auf_knopf": 39,
+   "richtig_nach": 16,
+   "am_ende_falsch": 0
+  },
+  {
+   "name": "Scan, Originalgr\u00f6\u00dfe",
+   "klicks": 68,
+   "stimmt": 54,
+   "auf_knopf": 64,
+   "richtig_nach": 68,
+   "am_ende_falsch": 0
+  },
+  {
+   "name": "Scan, andere Bildh\u00f6he",
+   "klicks": 71,
+   "stimmt": 55,
+   "auf_knopf": 67,
+   "richtig_nach": 71,
+   "am_ende_falsch": 0
+  }
+ ]
 }

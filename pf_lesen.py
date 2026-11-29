@@ -19,7 +19,8 @@ import pf_ctc as C
 import pf_raster as R
 from pf_erkenner import Erkenner
 
-SCHWELLE_ZEICHEN = 0.6        # Zeichen mit geringerer Sicherheit werden zu „?“
+ZELLEN_JE_SCHRITT = 8         # Halbzüge, die der Erkenner beim Lesen eines Formulars auf einmal bekommt (dazwischen rückt der Fortschrittsbalken vor)
+SCHWELLE_ZEICHEN = 0.6       # Zeichen mit geringerer Sicherheit werden zu „?“
 SCHWELLE_PASSUNG = -3.0       # Passung (log P des Zugs zum Zellbild minus log P des besten Zeichenpfads) darunter: der Zug passt schlecht zur Zelle
 SCHWELLE_UNSICHER = 0.95      # Zug, den das Bild der Zelle allein mit weniger Anteil unter den legalen Zügen sieht, gilt als unsicher (siehe `Entscheidung.unsicher`)
 
@@ -56,18 +57,35 @@ def als_png(bild: Image.Image, max_breite: int = 360) -> bytes:
     return puffer.getvalue()
 
 
+def mittel_logp(werte: list[np.ndarray]) -> np.ndarray:
+    """Mittel der Wahrscheinlichkeiten mehrerer Verteilungen über dieselben Zeichen, wieder als Logarithmus. Bei nur einer bleibt sie unverändert."""
+    if len(werte) == 1:
+        return werte[0]
+    return np.log(np.maximum(sum(np.exp(w) for w in werte) / len(werte), 1e-12))
+
+
 def lese_formular(bild: Image.Image, raster: R.Raster, erkenner: Erkenner, schwelle: float = SCHWELLE_ZEICHEN, fortschritt=None) -> FormularLesung:
-    """Schneidet das Formular nach `raster` und liest jede nicht leere Zelle. `fortschritt(i, n)` wird nach jeder Zelle aufgerufen."""
-    paare = R.zellen(R.vorbereiten(bild), raster)
+    """Schneidet das Formular nach `raster` und liest jede nicht leere Zelle. Gibt es mehrere Fassungen der Zelle (`pf_raster.zellvarianten`), werden ihre Wahrscheinlichkeiten
+    gemittelt. Ob die Zelle leer ist und welches Bild die Prüfung zeigt, bestimmt die erste Fassung. Der Erkenner bekommt je `ZELLEN_JE_SCHRITT` Halbzüge auf einmal;
+    `fortschritt(i, n)` wird danach für jede Zelle einzeln aufgerufen."""
+    varianten = R.zellvarianten(R.vorbereiten(bild), raster)
+    paare = varianten[0]
     n = 2 * len(paare)
+    orte = [(zug, spalte) for zug in range(len(paare)) for spalte in range(len(paare[zug]))]
     out: list[ZellLesung] = []
-    for zug, paar in enumerate(paare):
-        for spalte, zelle in enumerate(paar):
+    for anfang in range(0, len(orte), ZELLEN_JE_SCHRITT):
+        schritt = orte[anfang:anfang + ZELLEN_JE_SCHRITT]
+        beschrieben = [(zug, spalte) for zug, spalte in schritt if not R.ist_leer(paare[zug][spalte])]
+        werte = erkenner.logp_viele([v[zug][spalte] for zug, spalte in beschrieben for v in varianten],
+                                    [2 * zug + spalte for zug, spalte in beschrieben for _ in varianten])
+        k = len(varianten)
+        verteilung = {ort: mittel_logp(werte[i * k:(i + 1) * k]) for i, ort in enumerate(beschrieben)}
+        for zug, spalte in schritt:
             ply = 2 * zug + spalte
-            if R.ist_leer(zelle):
+            zelle, logp = paare[zug][spalte], verteilung.get((zug, spalte))
+            if logp is None:
                 out.append(ZellLesung(ply, True, png=als_png(zelle)))
             else:
-                logp = erkenner.logp(zelle, ply)
                 out.append(ZellLesung(ply, False, C.mit_joker(logp, schwelle, erkenner.zeichen), logp, als_png(zelle)))
             if fortschritt:
                 fortschritt(ply + 1, n)
@@ -99,10 +117,18 @@ def san_varianten(san: str) -> list[list[int]]:
     return [k for k in (C.kodiere(t) for t in sorted(texte)) if k]
 
 
+def zug_logwahrscheinlichkeiten(logp: np.ndarray, sans: list[str]) -> list[float]:
+    """log P(Bild zeigt diesen Zug) für jeden Zug: die Schreibweisen sind Alternativen für denselben Zug, ihre Wahrscheinlichkeiten werden addiert.
+    Alle Schreibweisen aller Züge werden in einem Durchlauf gerechnet, gleiche nur einmal."""
+    varianten = [[tuple(v) for v in san_varianten(s)] for s in sans]
+    folgen = sorted({v for vs in varianten for v in vs})
+    wert = dict(zip(folgen, C.logwahrscheinlichkeiten(logp, folgen).tolist()))
+    return [float(np.logaddexp.reduce([wert[v] for v in vs])) if vs else C.NEG for vs in varianten]
+
+
 def zug_logwahrscheinlichkeit(logp: np.ndarray, san: str) -> float:
-    """log P(Bild zeigt diesen Zug): die Schreibweisen sind Alternativen für denselben Zug, ihre Wahrscheinlichkeiten werden addiert."""
-    werte = [C.logwahrscheinlichkeit(logp, v) for v in san_varianten(san)]
-    return float(np.logaddexp.reduce(werte)) if werte else C.NEG
+    """Wie `zug_logwahrscheinlichkeiten` für einen einzelnen Zug."""
+    return zug_logwahrscheinlichkeiten(logp, [san])[0]
 
 
 class ZellBewerter:
@@ -116,7 +142,7 @@ class ZellBewerter:
         schluessel = st.fen()
         if schluessel not in self._gemerkt:
             zuege = st.legale_zuege()
-            werte = np.array([zug_logwahrscheinlichkeit(self.logp, st.san(z)) for z in zuege]) if zuege else np.array([])
+            werte = np.array(zug_logwahrscheinlichkeiten(self.logp, [st.san(z) for z in zuege])) if zuege else np.array([])
             if len(werte):
                 werte = werte - np.logaddexp.reduce(werte)
             self._gemerkt[schluessel] = {z: float(np.exp(w)) for z, w in zip(zuege, werte)}
@@ -202,12 +228,12 @@ class Entscheidung:
     passung: float = 0.0                               # log P(Zug | Zellbild) minus log P des wahrscheinlichsten Zeichenpfads der Zelle: nahe 0 heißt, der Zug ist genau das, was das Bild zeigt
 
     def passt_schlecht(self) -> bool:
-        """Der gewählte Zug weicht deutlich von dem ab, was das Bild der Zelle zeigt. An einem eigenen Scan waren 15 von 16 so markierten Halbzügen falsch (mit der Stufe „unsicher“ allein: 52 von 58 falschen, aber auch viele richtige)."""
+        """Der gewählte Zug weicht deutlich von dem ab, was das Bild der Zelle zeigt. An einem eigenen Scan waren 4 von 5 so markierten Halbzügen falsch (mit der Stufe „unsicher“ allein: 29 von 30 falschen, aber auch viele richtige)."""
         return self.passung < SCHWELLE_PASSUNG
 
     def unsicher(self) -> bool:
         """Zu markieren, wenn das Bild den Zug nicht klar vor allen anderen legalen Zügen sieht. Die Anteile der Hypothesen taugen dafür nicht: Sie sind überzuversichtlich
-        (an einem eigenen Scan fielen mit ihnen 8 von 58 falschen Halbzügen auf, mit dem Zellanteil unter 0,95 waren es 52)."""
+        (an einem eigenen Scan hatten nur 11 von 30 falschen Halbzügen einen Anteil unter 90 %; mit den Bildmaßen sind 29 markiert)."""
         return self.zellanteil < SCHWELLE_UNSICHER or self.wahrscheinlichkeit < 0.8
 
 
@@ -240,6 +266,13 @@ class Dekodierer:
             self._punkte[k] = zug_logwahrscheinlichkeit(self.zellen[ply].logp, san)
         return self._punkte[k]
 
+    def vorrechnen(self, ply: int, stellungen: list) -> None:
+        """Rechnet die noch fehlenden Bildwerte aller Züge dieser Stellungen für einen Halbzug gemeinsam; `punkte` findet sie dann vor."""
+        offen = sorted({s for st in stellungen for s, _ in self.zuege(st) if (ply, s) not in self._punkte})
+        if offen:
+            for s, w in zip(offen, zug_logwahrscheinlichkeiten(self.zellen[ply].logp, offen)):
+                self._punkte[(ply, s)] = w
+
     def zuege(self, st: B.Stellung) -> list:
         k = _stellungsschluessel(st)
         if k not in self._zuege:
@@ -251,6 +284,8 @@ class Dekodierer:
         import pf_pruefung as P
 
         kandidaten = []                                     # (Punktzahl, Index der Hypothese, Zug, SAN)
+        if ply not in fest:
+            self.vorrechnen(ply, [st for _, st, _ in hyp])
         for h, (score, st, folge) in enumerate(hyp):
             if st.ende() in ("matt", "patt", "material"):   # die Partie ist zu Ende: eine weitere Zelle muss leer aussehen, sonst kostet sie die Hypothese Punkte
                 if ply not in self._leer:
@@ -327,15 +362,3 @@ def dekodiere(lesung: FormularLesung, strahl: int = 100, strafdeckel: float | No
     `fest` (Halbzug -> Zelltext): vom Nutzer bestätigte Zellen. Dort zählen nur Züge, die zum Text passen, und die Zelle kostet nichts. `temperatur` > 1 flacht die Anteile ab.
     Rückgabe: je Halbzug der Zug der besten Hypothese, sein Anteil an den Hypothesen am Ende und die stärksten Alternativen. Für mehrere Läufe nacheinander: `Dekodierer`."""
     return Dekodierer(lesung, strahl, strafdeckel).lauf(fest, temperatur)
-
-
-def folgefehler_ab(unsicher: list[bool], fenster: int = 8, anteil: float = 0.75) -> int | None:
-    """Fehler ziehen spätere Züge mit: Ab der ersten unsicheren Zelle eines Fensters, in dem mindestens drei Viertel der `fenster` Zellen unsicher sind (am Ende der Partie weniger Zellen, mindestens vier),
-    ist ein früherer Fehler die wahrscheinlichste Ursache. `unsicher`: je Halbzug, ob die Zelle markiert ist (bestätigte Zellen gelten als sicher).
-    An einem eigenen Scan war vor dem ersten Fehler (Halbzug 16) kein Zug falsch, danach 58 von 79."""
-    n = len(unsicher)
-    for i in range(n):
-        teil = unsicher[i:i + fenster]
-        if len(teil) >= min(fenster, 4) and sum(teil) >= anteil * len(teil):
-            return next(j for j in range(i, n) if unsicher[j])
-    return None

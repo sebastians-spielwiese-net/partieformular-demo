@@ -32,6 +32,7 @@ st.set_page_config(page_title="Partieformular → PGN – Sebastians Spielwiese"
 
 KOPF_FELDER = ["Event", "Site", "Date", "Round", "White", "Black", "Result", "WhiteElo", "BlackElo"]
 MAX_PROBLEME = 5
+MAX_PRUEF_KNOEPFE = 4          # Züge zum Anklicken je unsicherer Zelle
 
 
 # ------------------------------------------------------------------------------------------------- Zustand
@@ -88,7 +89,7 @@ def _bild_laden(foto) -> Image.Image:
 
 
 def _bild_vergessen() -> None:
-    for k in ("pf_bild", "pf_bild_id", "pf_auto_id", "pf_bewerter", "pf_entschluesselt", "pf_dekodierer", "pf_fest", "pf_unsicher", "pf_auto_zeilen", "pf_folge_ab"):
+    for k in ("pf_bild", "pf_bild_id", "pf_auto_id", "pf_bewerter", "pf_entschluesselt", "pf_dekodierer", "pf_fest", "pf_unsicher", "pf_auto_zeilen"):
         st.session_state.pop(k, None)
 
 
@@ -101,7 +102,7 @@ def _raster() -> R.Raster:
     s = st.session_state
     vorlage = s.get("pf_r_vorlage")                    # gedruckte Lage eines Linienformulars (pf_vorlage); gilt nur, solange Zeilen und Blöcke so eingestellt sind
     if vorlage is not None and vorlage["zeilen"] == int(s["pf_r_zeilen"]) and vorlage["bloecke"] == int(s["pf_r_bloecke"]) and s.get("pf_r_ecken") is None:
-        return R.Raster(drehung=s["pf_r_drehung"], zeilen=vorlage["zeilen"], bloecke=vorlage["bloecke"], einrasten=False, spaltenlage=vorlage["spaltenlage"],
+        return R.Raster(drehung=0.0 if vorlage["ecken"] is not None else s["pf_r_drehung"], ecken=vorlage["ecken"], zeilen=vorlage["zeilen"], bloecke=vorlage["bloecke"], einrasten=False, spaltenlage=vorlage["spaltenlage"],
                         zeilenlinien=vorlage["zeilenlinien"], bereinigen=vorlage["bereinigen"])
     return R.Raster(s["pf_r_links"] / 100, s["pf_r_oben"] / 100, s["pf_r_rechts"] / 100, s["pf_r_unten"] / 100, s["pf_r_drehung"], int(s["pf_r_zeilen"]),
                     int(s["pf_r_bloecke"]), (s["pf_r_nr"], s["pf_r_weiss"], s["pf_r_schwarz"]), bool(s["pf_r_einrasten"]), s.get("pf_r_ecken"))
@@ -112,12 +113,13 @@ def _raster_automatisch(bild: Image.Image) -> None:
     s = st.session_state
     raster, hinweise = R.raster_finden(bild, int(s["pf_r_zeilen"]))
     s["pf_r_hinweise"] = hinweise
-    s["pf_r_ecken"] = raster.ecken
+    s["pf_r_ecken"] = None
     s["pf_r_vorlage"] = None
     if raster.spaltenlage is not None:                 # Linienformular: Lage und Drehung aus den gedruckten Zeilenlinien
-        s["pf_r_vorlage"] = {"zeilen": raster.zeilen, "bloecke": raster.bloecke, "spaltenlage": raster.spaltenlage, "zeilenlinien": raster.zeilenlinien, "bereinigen": raster.bereinigen}
+        s["pf_r_vorlage"] = {"ecken": raster.ecken, "zeilen": raster.zeilen, "bloecke": raster.bloecke, "spaltenlage": raster.spaltenlage, "zeilenlinien": raster.zeilenlinien, "bereinigen": raster.bereinigen}
         s["pf_r_zeilen"], s["pf_r_bloecke"], s["pf_r_drehung"] = raster.zeilen, raster.bloecke, raster.drehung
-    if raster.ecken is not None:
+    elif raster.ecken is not None:                    # Tabellenformular: entzerrt aus den vier Ecken
+        s["pf_r_ecken"] = raster.ecken
         s["pf_r_zeilen"], s["pf_r_bloecke"] = raster.zeilen, raster.bloecke
         s["pf_r_nr"], s["pf_r_weiss"], s["pf_r_schwarz"] = (max(1, round(100 * x)) for x in raster.spalten)
 
@@ -146,9 +148,8 @@ def _entschluesseln(neu: bool = True) -> None:
     _zeilen_setzen(zeilen)
     s["pf_auto_zeilen"] = [list(r) for r in s["pf_zeilen"]]
     s["pf_unsicher"] = {e.ply: e for e in entscheidungen if e.unsicher() and e.ply not in fest}
-    s["pf_folge_ab"] = LS.folgefehler_ab([e.ply in s["pf_unsicher"] for e in entscheidungen])
     s["pf_entschluesselt"] = (f"Strahlsuche: {len(entscheidungen)} Halbzüge eingetragen, {len(s['pf_unsicher'])} davon sind nach dem Bild unsicher (Spalte „Bild“ in der Prüfung)"
-                              + (f"; {len(fest)} Zelle(n) bestätigt" if fest else "") + f" ({time.time() - start:.0f} s). Das sind Vorschläge: Korrigiere falsche Zellen in der Tabelle und suche weiter.")
+                              + (f"; {len(fest)} Zelle(n) bestätigt" if fest else "") + f" ({time.time() - start:.0f} s). Das sind Vorschläge: Prüfe sie unten unter „Unsichere Züge prüfen“ oder ändere falsche Zellen in der Tabelle und suche weiter.")
 
 
 def _korrekturen() -> dict[int, str]:
@@ -171,8 +172,60 @@ def _nachsuchen() -> None:
     _entschluesseln(neu=False)
 
 
+def _bestaetigen(ply: int, text: str) -> None:
+    """Knopf der Prüfkarte: Der Zug gilt als bestätigt (zusammen mit noch nicht übernommenen Änderungen aus der Tabelle), und die Suche läuft ab dort neu."""
+    s = st.session_state
+    vorher = dict(s.get("pf_fest", {}))
+    s["pf_fest"] = {**vorher, **_korrekturen(), ply: text}
+    with st.spinner("Suche weiter …"):
+        _entschluesseln(neu=False)
+    if s["pf_dekodierer"].gescheitert is not None:      # passt zu keiner Partie: die Bestätigung zurücknehmen, die Meldung dazu steht über der Tabelle
+        s["pf_fest"] = vorher
+
+
+def _bestaetigen_aus_liste(ply: int, key: str) -> None:
+    wahl = st.session_state.get(key)
+    if wahl:
+        _bestaetigen(ply, wahl)
+
+
+def _pruefkarte(offen: dict, zug, bewerter) -> None:
+    """Der erste unsichere Zug von oben: Stellung davor, Bild der Zelle und die wahrscheinlichsten Züge zum Anklicken. `offen`: Halbzug -> Entscheidung, `zug`: Prüfergebnis dieses Halbzugs."""
+    ply = zug.ply
+    u = offen[ply]
+    v = st.session_state["pf_v"]
+    legal = {zug.vor.san(z): z for z in zug.vor.legale_zuege()}
+    if u.san not in legal:                              # die Tabelle davor wurde geändert, ohne neu zu suchen: die Vorschläge gehören zu einer anderen Stellung
+        st.caption("Du hast weiter oben etwas geändert: Klick zuerst bei der Tabelle auf „Korrekturen übernehmen und weiter suchen“.")
+        return
+    anteile = dict(u.bild_alternativen)
+    anteile[u.san] = u.zellanteil
+    kandidaten = list(dict.fromkeys([u.san] + [s for s, _ in u.bild_alternativen] + [s for s, _ in u.alternativen]))
+    kandidaten = [s for s in kandidaten if s in legal][:MAX_PRUEF_KNOEPFE]
+    with st.container(border=True):
+        rest = "noch 1 unsicherer Zug" if len(offen) == 1 else f"noch {len(offen)} unsichere Züge"
+        st.markdown(f"**⚠ {zug.beschriftung}: Welcher Zug steht hier?** · {rest}")
+        brett, steuer = st.columns([2, 3])
+        with brett:
+            zuege = [legal[s] for s in kandidaten]
+            st.markdown(AN.brett_svg(zug.vor.figuren, [(z.von, z.nach) for z in zuege[:1]], [z.nach for z in zuege], None,
+                                     label=f"Stellung vor {zug.beschriftung}", flip=zug.vor.am_zug == "b"), unsafe_allow_html=True)
+            st.caption(f"Stellung vor dem Zug, {B.SEITENNAMEN[zug.vor.am_zug]} ist am Zug. Pfeil: der eingetragene Zug, Ringe: die Zielfelder der Knöpfe.")
+        with steuer:
+            if bewerter is not None and bewerter.png(ply):
+                st.image(bewerter.png(ply), caption="So sieht die Zelle im Foto aus")
+            for spalte, (i, san) in zip(st.columns(len(kandidaten)), enumerate(kandidaten)):
+                spalte.button(f"{'✔ ' if i == 0 else ''}{formular_san(san)}", key=f"pf_u_{v}_{ply}_{i}", type="primary" if i == 0 else "secondary", width="stretch",
+                              on_click=_bestaetigen, args=(ply, formular_san(san)), help=f"Nach dem Bild dieser Zelle {pct(anteile[san], 0)}." if san in anteile else "Ein Vorschlag aus der Suche.")
+            st.caption("Der erste Knopf (✔) ist der eingetragene Zug: Stimmt er, klick ihn an. Jeder Klick bestätigt den Zug, die App sucht von dort neu und zeigt den nächsten unsicheren.")
+            st.selectbox("Keiner davon? Anderen Zug wählen", sorted((formular_san(s) for s in legal), key=lambda s: (s[0].isupper() is False, s)), index=None,
+                         placeholder=f"{len(legal)} legale Züge", key=f"pf_us_{v}_{ply}", on_change=_bestaetigen_aus_liste, args=(ply, f"pf_us_{v}_{ply}"))
+        st.caption("Geh von oben nach unten vor: Ein falscher Zug zieht oft die folgenden mit. Steht weiter oben ein falscher Zug, der nicht markiert ist, ändere ihn in der Tabelle.")
+
+
 def _entzerrung_verwerfen() -> None:
     st.session_state["pf_r_ecken"] = None
+    st.session_state["pf_r_vorlage"] = None
 
 
 def _gerade_richten(bild: Image.Image) -> None:
@@ -312,7 +365,8 @@ with st.expander("Erweitert: Raster von Hand einstellen und neu lesen"):
         bild = _bild_laden(foto)
         st.caption("Die App sucht das Zeilenraster aus den gedruckten Linien und entzerrt dabei schiefe Aufnahmen. Prüfe in der Vorschau, dass die farbigen Felder auf den Zellen liegen "
                    "(Blau ist Weiß, Rot ist Schwarz) und dass die erste Zeile Zug 1 ist.")
-        entzerrt = st.session_state.get("pf_r_ecken") is not None
+        vorlage = st.session_state.get("pf_r_vorlage")
+        entzerrt = st.session_state.get("pf_r_ecken") is not None or (vorlage is not None and vorlage["ecken"] is not None)
         for hinweis in st.session_state.get("pf_r_hinweise", []):
             st.caption(f"ℹ️ {hinweis}")
         regler, vorschau = st.columns([2, 3])
@@ -388,12 +442,9 @@ else:
         m[5].metric("unsicher (Bild)", len(unsicher_bild), help="Das Bild der Zelle sieht den gewählten Zug nicht klar vor den anderen legalen Zügen (Anteil unter 95 %). Die Zuversicht der Suche allein ist zu hoch, deshalb zählt das Bild.")
     befunde = P.ergebnis_befunde(p, G.normiere_ergebnis(kopf_roh.get("Result", ""))) + p.befunde
     if unsicher_bild:
-        erste = min((e for e in unsicher_bild.values() if e.passt_schlecht()), key=lambda e: e.ply, default=min(unsicher_bild.values(), key=lambda e: e.ply))
-        folge = st.session_state.get("pf_folge_ab")
+        erste = unsicher_bild[min(unsicher_bild)]
         st.info(f"**Von oben nach unten prüfen:** Fehler ziehen spätere Züge mit. Beginne bei {erste.ply // 2 + 1}. {'Weiß' if erste.ply % 2 == 0 else 'Schwarz'}: "
-                f"{L.bild_hinweis(erste, schreibweise)} "
-                + (f"Ab dem {folge // 2 + 1}. Zug häufen sich unsichere Zellen: Dort ist vermutlich ein früherer Fehler die Ursache, und die Züge danach sind oft alle falsch. " if folge is not None else "")
-                + "Korrigiere die Zelle in der Tabelle, dann „Korrekturen übernehmen und weiter suchen“.")
+                f"{L.bild_hinweis(erste, schreibweise)}")
     if p.datenbanktauglich() and unsicher_bild:
         st.warning(f"Regelkonform, aber {len(unsicher_bild)} Zelle(n) sind nach dem Bild unsicher (Spalte „Bild“). Die Regeln lassen in diesen Stellungen auch andere Züge zu: Prüfe sie gegen das Foto, bevor Du das PGN benutzt.")
     elif p.datenbanktauglich():
@@ -408,6 +459,13 @@ else:
     infos = [b for b in befunde if b.stufe == "info"]
     for b in infos:
         st.caption(f"{C.STUFE_ICON['info']} {b.text}")
+
+    probleme = p.probleme()
+    if unsicher_bild and not probleme:
+        st.subheader("Unsichere Züge prüfen")
+        _pruefkarte(unsicher_bild, p.zuege[min(unsicher_bild)], bewerter)
+    elif st.session_state.get("pf_fest") and not probleme:
+        st.success("Alle markierten Züge sind geprüft. Auch ein nicht markierter Zug kann falsch sein: Vergleiche das PGN mit Deinem Formular.")
 
     st.toggle("Nur Auffälliges zeigen", key="pf_nur_auffaellig", help="Blendet Zellen aus, die in Ordnung und nach dem Bild sicher sind.")
     zeilen_tab = []
@@ -435,9 +493,10 @@ else:
         st.caption("Alle Zellen sind in Ordnung.")
 
     # --------------------------------------------------------------------------------------------- Nacharbeit
-    probleme = p.probleme()
     st.subheader("Nacharbeit")
-    if not probleme:
+    if not probleme and unsicher_bild:
+        st.caption("Regelverstöße oder mehrdeutige Zellen gibt es nicht. Die unsicheren Züge prüfst Du oben unter „Unsichere Züge prüfen“.")
+    elif not probleme:
         st.success("Nichts nachzuarbeiten.")
     else:
         st.caption("Die Stellen stehen in der Reihenfolge der Partie. Ein Vorschlag wird übernommen, indem sein Zug in die Zelle geschrieben wird; die Zelle kannst Du auch selbst ändern.")
@@ -515,7 +574,7 @@ with st.expander("📖 So arbeitet die App und wo sie an Grenzen kommt"):
 * **Raster:** Die App sucht die gedruckten Zeilenlinien (auch bei Formularen ohne senkrechte Linien, etwa drei Blöcke zu 20 Zügen) und schneidet jede Zelle aus.
 * **Lesen:** Ein kleines Modell (CNN mit BiLSTM, auf Handschrift-Zellen und gerenderten Zügen trainiert) liest jede Zelle, englische und deutsche Figurenbuchstaben (S, L, T, D).
 * **Entschlüsseln:** Eine Strahlsuche über die ganze Partie nimmt den wahrscheinlichsten Verlauf, in dem jeder Zug legal ist. Ein falsch gelesener Zug, der die Folgezellen unmöglich macht, verliert gegen den richtigen.
-  Ein früher Fehler zieht aber spätere Züge mit; korrigiere die erste falsche Zelle in der Tabelle, dann prüft die App neu.
+  Ein früher Fehler zieht aber spätere Züge mit. Unter „Unsichere Züge prüfen“ gehst Du die unsicheren Zellen von oben nach unten durch und klickst den richtigen Zug an; nach jedem Klick sucht die App von dort neu.
 * **Prüfen:** Jeder Zug wird gegen die Schachregeln geprüft (eigener Zuggenerator, gegen python-chess getestet). Mehrere mögliche Züge, ein unleserliches Zeichen oder ein Regelverstoß erscheinen unter „Nacharbeit“ mit Vorschlägen.
 * **Grenzen:** Handschrift verlässlich lesen kann die App nicht. Bleistift, Schreibschrift und fremde Schreiber sind schwer; echte deutsche Ligabögen hat das Modell kaum gesehen. Varianten, Kommentare und Zeitangaben werden nicht übernommen,
   nur die normale Grundstellung, kein Schach960. Das PGN ist UTF-8 und lässt sich in Lichess, Scid und ChessBase öffnen (in ChessBase und Scid nicht geprüft).

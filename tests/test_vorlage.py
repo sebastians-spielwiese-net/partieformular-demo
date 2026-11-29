@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
+import pf_entzerren as E
+import pf_erkenner as ER
 import pf_lesen as LS
 import pf_raster as R
 import pf_vorlage as V
@@ -230,14 +232,6 @@ def test_bestaetigte_zelle_ohne_passenden_zug_meldet_scheitern():
     assert d.gescheitert == 0
 
 
-def test_folgefehler_zone():
-    assert LS.folgefehler_ab([False] * 20) is None
-    assert LS.folgefehler_ab([False] * 5 + [True] * 10) == 5       # Beginn der Kette = erste unsichere Zelle
-    einzeln = [False, True, False, False, True, False, False, False, False, False]
-    assert LS.folgefehler_ab(einzeln) is None                      # einzelne Zweifel sind keine Kette
-    assert LS.folgefehler_ab([True, True, True]) is None           # zu wenige Zellen, um von einer Kette zu sprechen
-
-
 def test_bild_hinweis_je_nach_grund():
     import pf_logik as L
 
@@ -364,3 +358,114 @@ def test_linienformular_zelle_reicht_links_ueber_den_linienanfang():
     weiss, schwarz = boxen[0]
     assert zellen[0][0].width == weiss[2] - weiss[0] + round(R.LINKS_ZUGABE_LINIENFORMULAR * (weiss[2] - weiss[0]))
     assert zellen[0][1].width == schwarz[2] - schwarz[0]
+
+
+def test_uhrzeiten_werden_nur_geschnitten_wenn_das_blatt_welche_hat():
+    """Vereinzelte Treffer (in blasser Schrift reißen Striche) dürfen keinen Zug kappen: Entschieden wird für das ganze Blatt."""
+    mit, ohne = _uhrzeit_zelle(), _uhrzeit_zelle(zeit="")
+    viele = [[mit, mit] for _ in range(8)] + [[ohne, ohne] for _ in range(2)]
+    assert [z.width < mit.width for z in R.uhrzeiten_abschneiden(viele)[0]] == [True, True]
+    einzelne = [[mit, ohne]] + [[ohne, ohne] for _ in range(9)]
+    assert R.uhrzeiten_abschneiden(einzelne)[0][0].width == mit.width
+    leer = Image.new("L", (220, 80), 225)
+    nur_leere = [[mit, leer]] + [[leer, leer] for _ in range(9)]                # leere Zellen zählen nicht zum Anteil
+    assert R.uhrzeiten_abschneiden(nur_leere)[0][0].width < mit.width
+    assert R.uhrzeiten_abschneiden([[leer, leer]])[0][0].width == leer.width
+
+
+def test_linienformular_hat_drei_fassungen_je_zelle_die_tabelle_nur_eine():
+    bild, _ = liga_formular()
+    raster, _ = V.finde(bild)
+    grund, breiter, ohne_linie = R.zellvarianten(bild, raster)
+    assert len(grund) == len(breiter) == len(ohne_linie) == 60
+    zusatz = breiter[0][1].width - grund[0][1].width
+    assert zusatz == pytest.approx(R.RECHTS_ZUGABE_VARIANTE * grund[0][1].width, abs=1.5)
+    assert ohne_linie[0][1].size == grund[0][1].size
+    assert len(R.zellvarianten(bild, R.Raster(zeilen=3, bloecke=2))) == 1
+
+
+def test_gedruckte_linie_wird_entfernt_blasse_schrift_bleibt():
+    zelle = Image.new("L", (130, 60), 235)
+    d = ImageDraw.Draw(zelle)
+    d.line([(0, 55), (130, 55)], fill=40, width=2)
+    d.text((20, 10), "e4", fill=190, font=ImageFont.load_default(size=36))
+    sauber = np.asarray(R.ohne_gedruckte_linie(zelle))
+    assert sauber[52:].min() == 235, "die Linie ist auf Papierton gesetzt"
+    assert np.array_equal(sauber[:50], np.asarray(zelle)[:50]), "oberhalb ändert sich nichts"
+
+
+def test_mittel_logp_mittelt_wahrscheinlichkeiten():
+    a, b = np.log(np.array([[0.9, 0.1]])), np.log(np.array([[0.1, 0.9]]))
+    assert np.exp(LS.mittel_logp([a, b])) == pytest.approx(np.array([[0.5, 0.5]]))
+    assert LS.mittel_logp([a]) is a
+
+
+def test_lese_formular_mittelt_ueber_die_fassungen():
+    class Zaehler(ER.Erkenner):
+        zeichen = LS.C.ZEICHEN
+
+        def __init__(self):
+            self.aufrufe = []
+
+        def logp(self, zelle, ply):
+            self.aufrufe.append(ply)
+            p = np.full((4, len(self.zeichen)), -9.0)
+            p[:, 0] = 0.0
+            return p
+
+    bild, _ = liga_formular(texte={(1, 0): "e4"}, blass=False)
+    raster, _ = V.finde(bild)
+    erkenner = Zaehler()
+    lesung = LS.lese_formular(bild, raster, erkenner)
+    assert lesung.beschrieben() == 1 and erkenner.aufrufe == [0, 0, 0]
+
+
+def _seitlich_gekippt(bild, k, links=True, fuell=(250, 246, 190)):
+    """Das Blatt so, wie es seitlich gekippt fotografiert aussieht: Eine Seite ist um 2 * k der Höhe kürzer."""
+    w, h = bild.size
+    quad = [(0, k * h), (w, 0), (w, h), (0, (1 - k) * h)] if links else [(0, 0), (w, k * h), (w, (1 - k) * h), (0, h)]
+    return bild.transform((w, h), Image.PERSPECTIVE, E.perspektive_koeffizienten(quad, [(0, 0), (w, 0), (w, h), (0, h)]), Image.BICUBIC, fillcolor=fuell)
+
+
+BESCHRIEBEN = [(n, s) for n in (1, 2, 10, 19, 20, 21, 30, 40, 41, 50, 60) for s in (0, 1)]
+
+
+def test_flaches_blatt_hat_keinen_faecher_und_wird_nur_gedreht():
+    bild, _ = liga_formular(drehung=0.8)
+    _, faecher, _ = V.schaetze_faecher(bild)
+    assert abs(faecher) < V.FAECHER_MIN
+    raster, _ = V.finde(bild)
+    assert raster.ecken is None
+
+
+@pytest.mark.parametrize("k,links", [(0.02, True), (0.02, False), (0.035, True), (0.035, False)])
+def test_seitlich_gekipptes_foto_wird_entzerrt_und_jede_zelle_trifft_ihre_schrift(k, links):
+    bild, _ = liga_formular(texte={ort: "Sf3" for ort in BESCHRIEBEN}, blass=False)
+    gekippt = _seitlich_gekippt(bild, k, links)
+    _, faecher, gewinn = V.schaetze_faecher(gekippt)
+    assert (faecher > 0) == links and abs(faecher) >= V.FAECHER_MIN and gewinn >= V.FAECHER_GEWINN
+    raster, hinweise = R.raster_finden(gekippt, 30)
+    assert raster.ecken is not None and raster.spaltenlage is not None and (raster.bloecke, raster.zeilen) == (3, 20)
+    assert any("Perspektive entzerrt" in h for h in hinweise)
+    zellen = R.zellen(gekippt, raster)
+    beschrieben = {(zug + 1, spalte) for zug, paar in enumerate(zellen) for spalte, zelle in enumerate(paar) if not R.ist_leer(zelle)}
+    assert beschrieben == set(BESCHRIEBEN), "genau die beschriebenen Zellen haben Schrift: keine Zeile verrutscht"
+
+
+@pytest.mark.parametrize("neigung,faecher", [(0.0, 0.08), (0.03, -0.05), (-0.04, 0.0)])
+def test_faecher_ecken_legen_jede_linie_des_faechers_waagerecht(neigung, faecher):
+    """Rechnerische Probe ohne Bild: Punkte auf einer Linie mit der Steigung ihrer Höhe landen im entzerrten Bild auf derselben Höhe."""
+    breite, hoehe = 1500, 2000
+    ecken = V.faecher_ecken(neigung, faecher, breite, hoehe)
+    quelle = [(x * breite, y * hoehe) for x, y in ecken]
+    assert quelle[0][0] == quelle[3][0] == 0 and quelle[1][0] == quelle[2][0] == breite and max(quelle[0][1], quelle[1][1]) <= 0.5 and min(quelle[2][1], quelle[3][1]) >= hoehe - 0.5
+    ziel = [(0, 0), (1000, 0), (1000, 1000), (0, 1000)]
+    a, b, c, d, e, f, g, h = E.perspektive_koeffizienten(quelle, ziel)                  # Quellbild -> entzerrtes Bild
+
+    def entzerrt_y(x, y):
+        return (d * x + e * y + f) / (g * x + h * y + 1)
+
+    for y_mitte in (100, 700, 1300, 1900):
+        steigung = neigung - faecher / 2 + faecher * y_mitte / hoehe
+        werte = [entzerrt_y(x, y_mitte + steigung * (x - breite / 2)) for x in (50, 500, 750, 1000, 1450)]
+        assert max(werte) - min(werte) < 0.05, (y_mitte, werte)

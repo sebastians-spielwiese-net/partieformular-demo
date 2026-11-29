@@ -195,8 +195,8 @@ def perspektive_koeffizienten(ziel: list[tuple[float, float]], quelle: list[tupl
     return [float(c) for c in np.linalg.solve(np.array(a, dtype=float), np.array(b, dtype=float))]
 
 
-def entzerrt(bild: Image.Image, ecken: tuple, max_breite: int = 2400) -> Image.Image:
-    """Tabelle aus den vier Ecken (Anteile des Bildes) zu einem Rechteck entzerren."""
+def entzerrt(bild: Image.Image, ecken: tuple, max_breite: int = 2400, fuellung=None) -> Image.Image:
+    """Tabelle aus den vier Ecken (Anteile des Bildes) zu einem Rechteck entzerren. `fuellung`: Farbe für Flächen außerhalb des Bildes (Voreinstellung Weiß)."""
     w, h = bild.size
     px = [(x * w, y * h) for x, y in ecken]
     (tl, tr, br, bl) = px
@@ -205,7 +205,9 @@ def entzerrt(bild: Image.Image, ecken: tuple, max_breite: int = 2400) -> Image.I
     if breite > max_breite:
         hoehe, breite = round(hoehe * max_breite / breite), max_breite
     koeff = perspektive_koeffizienten([(0, 0), (breite, 0), (breite, hoehe), (0, hoehe)], px)
-    return bild.transform((breite, hoehe), Image.PERSPECTIVE, koeff, Image.BICUBIC, fillcolor=(255, 255, 255) if bild.mode == "RGB" else 255)
+    if fuellung is None:
+        fuellung = (255, 255, 255) if bild.mode == "RGB" else 255
+    return bild.transform((breite, hoehe), Image.PERSPECTIVE, koeff, Image.BICUBIC, fillcolor=fuellung)
 
 
 def _raster_hälfte(maske: np.ndarray, zeilen: int, fund: Fund, name: str) -> tuple[list[dict], float] | None:

@@ -1,10 +1,11 @@
 """Foto lesen: Zellen, Erkenner (simuliert), Bildwahrscheinlichkeit der legalen Züge, Zweifel, Regelverstoß aus Lesefehler, Ablauf in der App.
 Der Erkenner ist hier simuliert: Die Tests prüfen die Dekodierung gegen die Regeln, nicht die Güte eines Handschriftmodells."""
 import io
+import types
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 from streamlit.testing.v1 import AppTest
 from test_raster import formular
 from zufall import zufallsspiel
@@ -343,3 +344,105 @@ def test_app_korrektur_uebernehmen_und_weiter_suchen(monkeypatch):
     assert at.session_state["pf_fest"] == {5: "Sc6"} and at.session_state["pf_zeilen"][2][1] == "Sc6" and at.session_state["pf_auto_zeilen"] != auto
     assert 5 not in at.session_state["pf_unsicher"], "eine bestätigte Zelle zeigt keinen Zweifel mehr"
     assert at.session_state["pf_zeilen"][0][:2] == ["e4", "e5"], "Zellen vor der Korrektur bleiben"
+
+
+@pytest.mark.parametrize("tta", [False, True])
+def test_gebuendeltes_lesen_gleicht_dem_einzelnen_und_haelt_die_stapelgroesse(monkeypatch, tta):
+    """Die Ausgabe jedes Bildes darf nicht davon abhängen, mit welchen anderen es im Stapel liegt."""
+    class Sitzung:
+        def __init__(self):
+            self.eingaben = []
+
+        def get_inputs(self):
+            return [types.SimpleNamespace(name="bild")]
+
+        def run(self, _, feed):
+            x = feed["bild"]
+            self.eingaben.append(len(x))
+            spalten = x[:, 0, :, :252].reshape(len(x), 64, 63, 4).mean(axis=(1, 3))          # [Stapel, 63]: hängt nur vom eigenen Bild ab
+            roh = spalten[:, :, None] * np.arange(32)[None, None, :] / 8.0
+            return [np.transpose(roh, (1, 0, 2))]
+
+    er = E.OnnxErkenner.__new__(E.OnnxErkenner)
+    er.sitzung, er.eingabe, er.tta = Sitzung(), "bild", tta
+    bilder = []
+    for i in range(23):
+        z = Image.new("L", (200, 60), 230)
+        ImageDraw.Draw(z).rectangle([10 + 7 * i, 15, 30 + 7 * i, 45], fill=20)
+        bilder.append(z)
+    einzeln = [er.logp(z, i) for i, z in enumerate(bilder)]
+    er.sitzung.eingaben.clear()
+    gebuendelt = er.logp_viele(bilder, list(range(23)))
+    gesamt = 23 * (len(E.TTA_VARIANTEN) if tta else 1)
+    assert sum(er.sitzung.eingaben) == gesamt and max(er.sitzung.eingaben) <= E.STAPEL and len(er.sitzung.eingaben) == -(-gesamt // E.STAPEL)
+    assert all(np.allclose(a, b, atol=1e-12) for a, b in zip(einzeln, gebuendelt))
+    assert not np.allclose(gebuendelt[0], gebuendelt[11]), "verschiedene Bilder, verschiedene Ausgaben"
+    assert er.logp_viele([], []) == []
+
+
+def _pruefknoepfe(at):
+    return [b for b in at.button if (b.key or "").startswith("pf_u_")]
+
+
+def _kartenzug(at):
+    """Halbzug, den die Prüfkarte gerade zeigt (aus dem Schlüssel ihres ersten Knopfs)."""
+    return int(_pruefknoepfe(at)[0].key.split("_")[-2])
+
+
+def test_app_pruefkarte_zeigt_den_ersten_unsicheren_zug_statt_nichts_nachzuarbeiten(monkeypatch):
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    offen = at.session_state["pf_unsicher"]
+    assert offen and _kartenzug(at) == min(offen)
+    assert 1 <= len(_pruefknoepfe(at)) <= 4 and _pruefknoepfe(at)[0].label.startswith("✔ ")
+    assert not any(s.value == "Nichts nachzuarbeiten." for s in at.success), "solange etwas unsicher ist, ist etwas nachzuarbeiten"
+    assert any(s.value == "Unsichere Züge prüfen" for s in at.subheader)
+    erste = min(offen)
+    assert any(i.value.startswith("**Von oben nach unten prüfen:**") and f"Beginne bei {erste // 2 + 1}. " in i.value for i in at.info), "immer bei der ersten unsicheren Zelle"
+
+
+def test_app_pruefkarte_bestaetigen_fuehrt_zum_naechsten_und_am_ende_zur_richtigen_partie(monkeypatch):
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    richtig = lambda ply, text: text.rstrip("+#").translate(str.maketrans("SLTD", "NBRQ")) == OPER[ply].rstrip("+#")  # noqa: E731
+    gesehen = []
+    for _ in range(len(OPER)):
+        if not _pruefknoepfe(at):
+            break
+        ply = _kartenzug(at)
+        assert ply not in gesehen and ply not in at.session_state["pf_fest"]
+        gesehen.append(ply)
+        passend = [b for b in _pruefknoepfe(at) if richtig(ply, b.label.removeprefix("✔ "))]
+        if passend:
+            passend[0].click().run()
+        else:
+            auswahl = next(s for s in at.selectbox if (s.key or "").startswith("pf_us_"))
+            auswahl.set_value(next(o for o in auswahl.options if richtig(ply, o))).run()
+        assert not at.exception, [e.value for e in at.exception]
+        assert richtig(ply, at.session_state["pf_fest"][ply]) and ply not in at.session_state["pf_unsicher"]
+    assert gesehen and not _pruefknoepfe(at)
+    zuege = [t for zeile in at.session_state["pf_zeilen"] for t in zeile if t]
+    assert len(zuege) == len(OPER) and all(richtig(i, t) for i, t in enumerate(zuege))
+    assert any(s.value.startswith("Alle markierten Züge sind geprüft.") for s in at.success)
+
+
+def test_app_linienformular_mit_perspektive_behaelt_die_ecken_und_laesst_sie_verwerfen(monkeypatch):
+    """Ein entzerrtes Linienformular ist kein Tabellenformular: Die Ecken gehören zur Vorlage, sonst läse die App mit den Spalten der Tabelle."""
+    from test_vorlage import _seitlich_gekippt, liga_formular
+
+    import streamlit as st
+    st.cache_resource.clear()
+    monkeypatch.setattr(E, "onnxruntime_vorhanden", lambda: True)
+    monkeypatch.setattr(E, "modell_vorhanden", lambda *a: True)
+    monkeypatch.setattr(E, "OnnxErkenner", lambda **kw: E.SimulierterErkenner({0: "e4", 1: "e5"}))
+    bild, _ = liga_formular(texte={(1, 0): "e4", (1, 1): "e5"}, blass=False)
+    foto = SW.Foto(file_id="test-p", daten=png_bytes(_seitlich_gekippt(bild, 0.03)))
+    monkeypatch.setattr(SW, "foto_schwaerzen", lambda key: foto)
+    at = AppTest.from_file(PFAD, default_timeout=120)
+    at.run()
+    at.checkbox(key="pf_foto_ok").check().run()
+    assert not at.exception, [e.value for e in at.exception]
+    vorlage = at.session_state["pf_r_vorlage"]
+    assert vorlage is not None and vorlage["ecken"] is not None and at.session_state["pf_r_ecken"] is None
+    assert at.session_state["pf_zeilen"][0][:2] == ["e4", "e5"]
+    assert at.slider(key="pf_r_drehung").disabled, "die Entzerrung ersetzt die Drehung"
+    next(b for b in at.button if b.label == "Entzerrung verwerfen, von Hand einstellen").click().run()
+    assert not at.exception and at.session_state["pf_r_vorlage"] is None and not at.slider(key="pf_r_drehung").disabled

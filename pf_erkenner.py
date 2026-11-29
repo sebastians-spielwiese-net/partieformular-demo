@@ -28,6 +28,7 @@ ORIGINAL_SHA256 = "79b59131dc92eebba8d609ff950cd8af78de2214b037acc20432e904bbe96
 ORIGINAL_BYTES = 43266310
 # Test-Time-Augmentation: dieselbe Zelle leicht verschoben (Pixel) und gestreckt (Faktor) lesen, die Wahrscheinlichkeiten mitteln
 TTA_VARIANTEN = [(0, 1.0), (-6, 1.0), (6, 1.0), (0, 0.92), (0, 1.08)]
+STAPEL = 60                     # Bilder je Durchlauf durch das Modell (gemessen: ab etwa 20 kaum noch Unterschied)
 
 
 class Erkenner:
@@ -37,6 +38,10 @@ class Erkenner:
 
     def logp(self, zelle: Image.Image, schluessel: int | None = None) -> np.ndarray:
         raise NotImplementedError
+
+    def logp_viele(self, zellen: list, schluessel: list) -> list[np.ndarray]:
+        """Wie `logp` für jede Zelle; ein Erkenner, der mehrere Zellen auf einmal rechnen kann, überschreibt das."""
+        return [self.logp(zelle, k) for zelle, k in zip(zellen, schluessel)]
 
 
 def modell_vorhanden(pfad: Path = MODELL_DATEI) -> bool:
@@ -104,21 +109,30 @@ class OnnxErkenner(Erkenner):
         self.eingabe = self.sitzung.get_inputs()[0].name
         self.tta = tta
 
-    def _lies(self, x: np.ndarray) -> np.ndarray:
-        return C.als_logp(self.sitzung.run(None, {self.eingabe: x})[0])
-
     def logp(self, zelle: Image.Image, schluessel: int | None = None) -> np.ndarray:
-        x = R.modell_eingabe(zelle)
-        if self.tta:
-            stapel = np.concatenate([verschieben(x, dx, f) for dx, f in TTA_VARIANTEN], axis=0)          # alle Varianten in einem Durchlauf: etwa ein Fünftel schneller
-            roh = self.sitzung.run(None, {self.eingabe: stapel})[0]                                     # [T, Stapel, Klassen]
-            p = sum(np.exp(C.als_logp(roh[:, i:i + 1, :])) for i in range(len(TTA_VARIANTEN))) / len(TTA_VARIANTEN)
-            logp = np.log(np.maximum(p, 1e-12))
-        else:
-            logp = self._lies(x)
-        if logp.shape[1] < len(C.ZEICHEN):                     # Original mit 28 Klassen: deutsche Klassen unmöglich
-            logp = np.concatenate([logp, np.full((logp.shape[0], len(C.ZEICHEN) - logp.shape[1]), -30.0)], axis=1)
-        return logp
+        return self.logp_viele([zelle], [schluessel])[0]
+
+    def logp_viele(self, zellen: list, schluessel: list | None = None) -> list[np.ndarray]:
+        """Alle Zellen (mit `tta` je fünf Varianten) in Stapeln zu höchstens `STAPEL` Bildern durch das Modell: Die Ausgabe je Bild ist dieselbe wie einzeln,
+        der Durchlauf aber deutlich schneller. Eine Ausgabe [T, Stapel, Klassen] wird vorausgesetzt."""
+        if not zellen:
+            return []
+        varianten = TTA_VARIANTEN if self.tta else [(0, 1.0)]
+        eingaben = []
+        for zelle in zellen:
+            x = R.modell_eingabe(zelle)
+            eingaben += [verschieben(x, dx, f) for dx, f in varianten] if self.tta else [x]
+        bilder = np.concatenate(eingaben, axis=0)
+        roh = np.concatenate([self.sitzung.run(None, {self.eingabe: bilder[i:i + STAPEL]})[0] for i in range(0, len(bilder), STAPEL)], axis=1)
+        n = len(varianten)
+        out = []
+        for k in range(len(zellen)):
+            teile = [C.als_logp(roh[:, i:i + 1, :]) for i in range(k * n, (k + 1) * n)]
+            logp = np.log(np.maximum(sum(np.exp(t) for t in teile) / n, 1e-12)) if self.tta else teile[0]
+            if logp.shape[1] < len(C.ZEICHEN):                     # Original mit 28 Klassen: deutsche Klassen unmöglich
+                logp = np.concatenate([logp, np.full((logp.shape[0], len(C.ZEICHEN) - logp.shape[1]), -30.0)], axis=1)
+            out.append(logp)
+        return out
 
 
 # Verwechslungen, die bei Handschrift vorkommen: Zeichen -> Zeichen, mit denen es der Erkenner verwechselt

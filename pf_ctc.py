@@ -68,6 +68,32 @@ def mit_joker(logp: np.ndarray, schwelle: float = 0.6, zeichen: list[str] = ZEIC
     return "".join(c if p >= schwelle else "?" for c, p in zip(text, sicher))
 
 
+def logwahrscheinlichkeiten(logp: np.ndarray, ziele: list, leer: int = 0) -> np.ndarray:
+    """Wie `logwahrscheinlichkeit` für viele Zeichenfolgen zu demselben Bild, in einem gemeinsamen Vorwärtsdurchlauf (eine Zeile je Folge): dieselben Werte, viel schneller."""
+    if not len(ziele):
+        return np.zeros(0)
+    T, N = logp.shape[0], len(ziele)
+    S = 2 * max(1, max(len(z) for z in ziele)) + 1
+    ext = np.full((N, S), leer, dtype=int)
+    laenge = np.array([len(z) for z in ziele])
+    for i, z in enumerate(ziele):
+        ext[i, 1:2 * len(z):2] = z
+    darf_springen = (ext[:, 2:] != leer) & (ext[:, 2:] != ext[:, :-2])
+    alpha = np.full((N, S), NEG)
+    alpha[:, 0] = logp[0, leer]
+    alpha[:, 1] = np.where(laenge > 0, logp[0, ext[:, 1]], NEG)
+    for t in range(1, T):                                          # Zustände hinter dem Ende einer kürzeren Folge laufen mit, werden aber nicht gelesen
+        neu = alpha.copy()
+        neu[:, 1:] = np.logaddexp(alpha[:, 1:], alpha[:, :-1])
+        neu[:, 2:] = np.logaddexp(neu[:, 2:], np.where(darf_springen, alpha[:, :-2], NEG))
+        alpha = neu + logp[t][ext]
+    zeile, ende = np.arange(N), 2 * laenge
+    werte = np.logaddexp(alpha[zeile, ende], alpha[zeile, np.maximum(ende - 1, 0)])
+    werte[laenge > T] = NEG
+    werte[laenge == 0] = logp[:, leer].sum()
+    return werte
+
+
 def logwahrscheinlichkeit(logp: np.ndarray, ziel: list[int], leer: int = 0) -> float:
     """log P(Zeichenfolge `ziel` | Bild): Summe über alle CTC-Ausrichtungen (Vorwärtsverfahren im Logarithmus)."""
     T = logp.shape[0]

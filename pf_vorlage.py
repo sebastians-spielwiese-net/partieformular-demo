@@ -4,6 +4,7 @@ Viele Ligaformulare haben keine Tabellenränder: Zu jeder Zelle gehört nur eine
 und drei Blöcke zu je 20 Zügen füllen die Seite. Der Raster-Finder `pf_entzerren` sucht senkrechte Linien und scheitert hier. Dieses Modul liest die Struktur aus den Zeilenlinien:
 
 1. Das Bild wird gerade gerichtet (`pf_raster.schaetze_drehung`) und auf eine feste Breite gebracht, damit die Pixelschwellen nicht von der Auflösung des Fotos abhängen.
+   Laufen die Zeilenlinien fächerförmig zusammen (seitlich gekipptes Foto), wird statt der Drehung die Perspektive entzerrt (`schaetze_faecher`, `faecher_ecken`).
 2. Waagerechte Linien: Pixelzeilen mit einem langen dunklen Lauf; gleichmäßig verteilte Linien geben den ungefähren Zeilenabstand.
 3. Spalten: Auf jeder Zeilenlinie stehen kurze Linienstücke, eines je Zelle. Stücke gleicher Lage bilden eine Spalte; zwei benachbarte Spalten sind Weiß und Schwarz eines Blocks.
 4. Zeilen: Links neben jedem Block stehen die gedruckten Zugnummern. Sie werden nicht gelesen, sondern gezählt: eine gleichmäßige Reihe kleiner, gleich hoher Zeichengruppen.
@@ -13,6 +14,7 @@ und drei Blöcke zu je 20 Zügen füllen die Seite. Der Raster-Finder `pf_entzer
 Das Ergebnis ist ein `Raster` mit `zeilenlinien` und `spaltenlage`, die genau diese Lage festhalten (Blöcke dürfen Abstand haben, Zeilenlinien liegen, wo sie gedruckt sind).
 `bereinigen` bleibt aus: Die Zellbereinigung (`pf_raster.bereinige_zelle`: Papierton abziehen, Linien löschen, Schrift aufrichten) verbesserte das Lesen mit dem jetzigen Modell nicht
 (Beispielscan, 95 Zellen: ohne Bereinigung 15 exakt gelesen und der wahre Zug bei 71 % auf Rang 1, mit Papier und Linien 13 bis 14, mit allem 10 und 53 %).
+Nur die gedruckte Linie zu entfernen, ohne den Kontrast zu ändern, half dagegen; diese Fassung geht zusammen mit der unveränderten und einer breiteren in ein Mittel ein (`pf_raster.zellvarianten`).
 """
 from __future__ import annotations
 
@@ -20,10 +22,13 @@ import numpy as np
 from PIL import Image
 
 import pf_raster as R
-from pf_entzerren import tinte
+from pf_entzerren import entzerrt, tinte
 
 MIN_ZEILEN = 8
 ANALYSE_BREITE = 1200
+FAECHER_BREITE = 600            # Breite, bei der die Neigung der Linien geschätzt wird
+FAECHER_MIN = 0.01              # Unterschied der Linienneigung zwischen oben und unten, ab dem die Perspektive entzerrt wird ...
+FAECHER_GEWINN = 1.1            # ... wenn die Zeilen damit um diesen Faktor schärfer werden als durch Drehen allein (an einem flachen Scan: 1,01)
 NUMMERN_HINWEIS = "Zeilen nach den gedruckten Zugnummern gezählt"
 MIN_LAUF_ANTEIL = 0.05          # Anteil der Bildbreite, den ein Lauf mindestens haben muss, um zur Zeilenlinie zu zählen (eine Zellenlinie ist etwa 11 % breit)
 LAUF_TOLERANZ = 12              # Pixel: Abstand, bis zu dem Stücke gleicher Spalte zusammengehören
@@ -219,13 +224,87 @@ def linien_zu_nummern(nummern: list[float], linien_ys: list[float]) -> list[floa
     return [max(0.0, unter[0] - schritt)] + unter
 
 
+def _waagerechte_punkte(maske: np.ndarray, lauf: int = 12) -> tuple[np.ndarray, np.ndarray]:
+    """(y, x) der Tintenpunkte, von denen aus es `lauf` Pixel weit nahezu waagerecht weitergeht (je Schritt höchstens eine Zeile hoch oder tief): Linien, kaum Schrift."""
+    m = maske.copy()
+    for k in range(1, lauf):
+        weiter = maske[:, k:] | np.roll(maske, 1, 0)[:, k:] | np.roll(maske, -1, 0)[:, k:]
+        m[:, :-k] &= weiter
+    return np.nonzero(m)
+
+
+def _zeilenschaerfe(ys: np.ndarray, xs: np.ndarray, h: int, w: int, neigung: float, faecher: float) -> float:
+    """Wie scharf fallen die Punkte in Zeilen zusammen, wenn eine Linie in Höhe Y (Bildmitte) die Steigung neigung + faecher * (Y / h - 1/2) hat? Quadratsumme des Zeilenprofils."""
+    dx = xs - w / 2
+    ziel = (ys - (neigung - faecher / 2) * dx) / (1 + faecher / h * dx)
+    z = np.rint(ziel).astype(int) + h
+    z = z[(z >= 0) & (z < 3 * h)]
+    p = np.bincount(z, minlength=3 * h).astype(float)
+    return float((p * p).sum())
+
+
+def schaetze_faecher(bild: Image.Image) -> tuple[float, float, float]:
+    """Steigung der Zeilenlinien in der Bildmitte, ihr Unterschied zwischen unterem und oberem Bildrand und der Gewinn an Zeilenschärfe gegenüber reinem Drehen.
+    Laufen die Linien in einem gemeinsamen Fluchtpunkt zusammen, ändert sich die Steigung gleichmäßig mit der Höhe: Diese beiden Zahlen beschreiben dann alle Linien."""
+    g = bild.convert("L")
+    g = g.resize((FAECHER_BREITE, max(1, round(g.height * FAECHER_BREITE / g.width))), Image.BILINEAR)
+    maske = tinte(g, 8, 10)
+    h, w = maske.shape
+    ys, xs = _waagerechte_punkte(maske)
+    if len(ys) < 200:
+        return 0.0, 0.0, 1.0
+    beste = (-1.0, 0.0, 0.0)
+    for a in np.arange(-0.12, 0.1201, 0.008):                      # grob, dann zweimal fein um den besten Wert
+        for d in np.arange(-0.16, 0.1601, 0.01):
+            s = _zeilenschaerfe(ys, xs, h, w, a, d)
+            if s > beste[0]:
+                beste = (s, float(a), float(d))
+    for schritt_a, schritt_d in ((0.002, 0.0025), (0.0005, 0.0007)):
+        _, a0, d0 = beste
+        for a in a0 + schritt_a * np.arange(-4, 5):
+            for d in d0 + schritt_d * np.arange(-4, 5):
+                s = _zeilenschaerfe(ys, xs, h, w, a, d)
+                if s > beste[0]:
+                    beste = (s, float(a), float(d))
+    nur_drehung = max(_zeilenschaerfe(ys, xs, h, w, a, 0.0) for a in np.arange(-0.12, 0.1201, 0.001))
+    return beste[1], beste[2], beste[0] / max(nur_drehung, 1.0)
+
+
+def faecher_ecken(neigung: float, faecher: float, breite: int, hoehe: int) -> tuple:
+    """Vier Ecken (Anteile des Bildes) für `pf_entzerren.entzerrt`: oben und unten Kanten mit der dortigen Linienneigung, links und rechts senkrecht. Das Viereck umschließt das
+    ganze Bild. Weil beide Kanten durch den Fluchtpunkt der Zeilenlinien gehen, liegen nach dem Entzerren alle Linien dieses Fächers waagerecht."""
+    def steigung(y: float) -> float:
+        return neigung - faecher / 2 + faecher * y / hoehe
+
+    oben, unten = 0.0, float(hoehe)
+    for _ in range(8):
+        oben = -abs(steigung(oben)) * breite / 2
+        unten = hoehe + abs(steigung(unten)) * breite / 2
+    punkte = ((0, oben - steigung(oben) * breite / 2), (breite, oben + steigung(oben) * breite / 2),
+              (breite, unten + steigung(unten) * breite / 2), (0, unten - steigung(unten) * breite / 2))
+    return tuple((float(x / breite), float(y / hoehe)) for x, y in punkte)
+
+
 def finde(bild: Image.Image) -> tuple[R.Raster, list[str]] | None:
-    """Raster eines Linienformulars (siehe Modul), oder None, wenn die Struktur nicht passt. Das Bild wird mit der geschätzten Drehung gerade gerichtet;
-    das Raster gilt für `R.zugeschnitten(bild, raster)`, also für das gedrehte Bild."""
-    hinweise: list[str] = []
+    """Raster eines Linienformulars (siehe Modul), oder None, wenn die Struktur nicht passt. Das Raster gilt für `R.zugeschnitten(bild, raster)`: für das gedrehte oder,
+    bei fächerförmigen Zeilenlinien, für das perspektivisch entzerrte Bild. Findet die Entzerrung keine Zeilen nach den Zugnummern, gilt der Weg über die Drehung."""
+    neigung, faecher, gewinn = schaetze_faecher(bild)
+    if abs(faecher) >= FAECHER_MIN and gewinn >= FAECHER_GEWINN:
+        ecken = faecher_ecken(neigung, faecher, bild.width, bild.height)
+        entzerrt_gefunden = _finde_in(bild, R.Raster(ecken=ecken), "Perspektive entzerrt (die Zeilenlinien liefen zusammen)")
+        if entzerrt_gefunden is not None and any(h.startswith(NUMMERN_HINWEIS) for h in entzerrt_gefunden[1]):
+            return entzerrt_gefunden
     dreh = R.schaetze_drehung(bild)
-    raster0 = R.Raster(drehung=dreh)
-    gerade = R.zugeschnitten(bild, raster0)
+    return _finde_in(bild, R.Raster(drehung=dreh), f"Drehung {dreh:+.2f}°")
+
+
+def _finde_in(bild: Image.Image, raster0: R.Raster, lage_text: str) -> tuple[R.Raster, list[str]] | None:
+    """`finde` für eine feste Ausrichtung `raster0` (Drehung oder Ecken)."""
+    hinweise: list[str] = []
+    if raster0.ecken is not None:
+        gerade = entzerrt(bild, raster0.ecken, fuellung=R.papierton(bild))
+    else:
+        gerade = R.zugeschnitten(bild, raster0)
     if gerade.width != ANALYSE_BREITE:                                                    # alle Rückgaben sind Anteile, gelten also auch für das Bild in voller Größe
         gerade = gerade.resize((ANALYSE_BREITE, max(1, round(gerade.height * ANALYSE_BREITE / gerade.width))), Image.LANCZOS)
     maske = tinte(gerade)
@@ -252,10 +331,10 @@ def finde(bild: Image.Image) -> tuple[R.Raster, list[str]] | None:
         return None
     lage = tuple(((ew - pitch + 3) / w, (ew - 1) / w, (es - pitch + 3) / w, (es - 1) / w) for ew, es in bloecke)
     linien = tuple(y / h for y in zeilen_ys)
-    hinweise.append(f"Formular mit Zeilenlinien erkannt: {len(bloecke)} Blöcke zu {zeilen} Zeilen, Drehung {dreh:+.2f}°.")
+    hinweise.append(f"Formular mit Zeilenlinien erkannt: {len(bloecke)} Blöcke zu {zeilen} Zeilen, {lage_text}.")
     if nummern is None:
         hinweise.append("Die gedruckten Zugnummern wurden nicht gefunden: Die Zeilen stammen nur aus den Linien. Prüfe in der Vorschau, dass die erste und die letzte Zeile dabei sind.")
     else:
         hinweise.append(f"{NUMMERN_HINWEIS}: {zeilen} je Block, übereinstimmend in {nummern[1]} von {len(bloecke)} Blöcken.")
-    raster = R.Raster(drehung=dreh, zeilen=zeilen, bloecke=len(bloecke), einrasten=False, spaltenlage=lage, zeilenlinien=linien, bereinigen=False)
+    raster = R.Raster(drehung=raster0.drehung, ecken=raster0.ecken, zeilen=zeilen, bloecke=len(bloecke), einrasten=False, spaltenlage=lage, zeilenlinien=linien, bereinigen=False)
     return raster, hinweise

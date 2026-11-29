@@ -15,6 +15,7 @@ Lauffähig mit: `streamlit run app.py`
 * **Prüfung:** Jede Zelle bekommt einen Status: in Ordnung, bereinigt (genau ein Zug passt, die Schreibweise wurde geglättet), unklar, Regelverstoß oder nicht prüfbar (hinter einem Regelverstoß).
   Dazu eine Meldung zu jedem Fund, eine Tabelle mit Farben und, bei jeder Problemstelle, das Brett vor dem Zug mit den Kandidaten als Pfeilen.
 * **Markieren und weitersuchen:** Unsichere Zellen stehen mit „⚠ unsicher“ oder „✗ passt schlecht“ in der Prüfung, ein Hinweis nennt die erste Zelle zum Prüfen und den Beginn einer Fehlerkette. Korrigierte Zellen gelten als bestätigt, die Suche läuft ab dort neu.
+* **Unsichere Züge prüfen:** Die App zeigt einen markierten Zug nach dem anderen mit Stellung, Zellbild und Zügen zum Anklicken; nach jedem Klick sucht sie neu (Abschnitt „Foto lesen“).
 * **Nacharbeit:** Vorschläge übernehmen (der Zug wird in der Schreibweise des Formulars in die Zelle geschrieben, auf einem deutschen Formular also mit S, L, T, D), die Zelle selbst ändern, einen legalen Zug aus der Liste wählen, bei einem Zug nach dem Ende die Zellen leeren.
   Die gelesenen Züge stehen in einer Tabelle, die Du direkt ändern kannst; die Prüfung läuft sofort neu.
 * **PGN:** sieben Pflichtzeilen in Standardreihenfolge, Zugnummern, Zeilen bis 80 Zeichen, Bewertungszeichen als NAG. Ist alles geklärt: das PGN. Sonst die Wahl zwischen einem Teil-PGN (nur gesicherte Züge) und einem vorläufigen PGN (gewählte Vorschläge, unklare Stellen als Kommentar).
@@ -92,16 +93,38 @@ Nach dem Übernehmen des Fotos findet die App das Raster des Formulars selbst, e
 **Datenschutz beim Foto:** Die Foto-Auswahl erscheint erst, wenn Du bestätigst, dass Du die Namen schwärzt oder die Spieler einverstanden sind. Die Datei wird nur in Deinem Browser gelesen (Komponente `pf_schwaerzen.py` mit `pf_schwaerzen_frontend/index.html`, reines HTML und JavaScript): Du ziehst schwarze Rechtecke über Namen und kannst die obere Zone schwärzen. Erst nach „Übernehmen“ geht ein **neu gezeichnetes JPEG** (ohne Dateiname und Aufnahmedaten, längste Seite höchstens 2200 Pixel) an den Server, auf dem die App läuft (öffentliche Fassung: Streamlit Community Cloud). Dort liegt es nur für die Sitzung im Arbeitsspeicher (`st.session_state`, kein sitzungsübergreifender Cache; `tests/test_app.py` prüft das). Die App speichert es nicht und gibt es nicht weiter. Ob alle Namen geschwärzt sind, kann die App nicht erkennen: Das prüfst Du selbst. Die Pixel des gesendeten Bildes wurden im Browser nachgemessen (obere Zone und Markierungen schwarz, der Rest unverändert); `tests/test_schwaerzen.py` prüft den Wert der Komponente und dass die Frontend-Datei nichts nach außen sendet. Für den Betrieb der Plattform gilt deren Datenschutzerklärung.
 
 **Formulare ohne senkrechte Linien** (`pf_vorlage.py`, nur numpy und Pillow): Viele Ligaformulare haben keine Tabellenränder, sondern nur eine gedruckte Linie unter jeder Zelle, und drei Blöcke zu je 20 Zügen füllen die Seite.
-Der Finder über senkrechte Linien (Hough-Verfahren) scheitert dort. Dieses Modul richtet das Bild gerade und bringt es auf eine feste Breite. Aus den waagerechten Linien kommen der ungefähre Zeilenabstand, die Spalten (rechte Enden der Linienstücke; Weiß und Schwarz liegen eine Zellenbreite auseinander) und die genaue Grenze jeder Zeile.
+Der Finder über senkrechte Linien (Hough-Verfahren) scheitert dort. Dieses Modul richtet das Bild gerade und bringt es auf eine feste Breite. Ist das Foto seitlich gekippt, laufen die Zeilenlinien fächerförmig zusammen, und Drehen reicht nicht. Dann misst das Modul die Neigung der Linien in der Bildmitte und ihren Unterschied zwischen oben und unten (`schaetze_faecher`) und entzerrt die Perspektive so, dass alle Linien waagerecht liegen (`faecher_ecken`); das gilt ab einem Unterschied von 0,01, wenn die Zeilen dadurch um den Faktor 1,1 schärfer werden und die Zugnummern die Zeilen bestätigen. Aus den waagerechten Linien kommen der ungefähre Zeilenabstand, die Spalten (rechte Enden der Linienstücke; Weiß und Schwarz liegen eine Zellenbreite auseinander) und die genaue Grenze jeder Zeile.
 **Wie viele Zeilen es sind, sagen die gedruckten Zugnummern** links neben jedem Block. Die App liest sie nicht, sie zählt eine gleichmäßige Reihe kleiner, gleich hoher Zeichengruppen; bei mehreren Blöcken müssen mindestens zwei übereinstimmen. Fehlt eine erwartete Linie, gilt der Ort, den die Nummer vorgibt.
 Allein aus den Linien ging das schief: Kopflinien können denselben Abstand haben wie die Tabellenzeilen, und eine Zeilenlinie mit wenigen erkannten Stücken sah wie eine Kopflinie aus. Finden sich keine übereinstimmenden Nummern, gilt die Linienfolge, und die App sagt das. Bestätigen die Nummern die Zeilen, hat dieses Raster Vorrang vor der Suche nach senkrechten Linien; auf den 206 Blättern des Datensatzes HCS bestätigen sie in keinem Fall, und das Raster ist dort dasselbe wie ohne diesen Schritt.
 Ein Formular, bei dem die Nummern fehlen oder verdeckt sind (auch durch eine zu hohe Schwärzung), braucht die Kontrolle in der Vorschau. Gezählt wird nur, nicht gelesen: Fehlt in allen Blöcken dieselbe erste Nummer, merkt die App das nicht.
 
 **Zuschnitt beim Linienformular** (`pf_raster.zellen`): Die Schrift beginnt oft links vor der Linie, deshalb reicht die Zelle für Weiß um 8 % ihrer Breite nach links, und Schwarz wird links nicht beschnitten. Eine hochgestellte Restzeit hinter dem Zug („e4 90“) schneidet `ohne_hochgestellte_uhrzeit` ab: an der ersten Lücke, hinter der nur noch höher stehende Zeichen folgen. Klebt die Zeit ohne Lücke am Zug, bleibt sie stehen.
+**Ob geschnitten wird, entscheidet das ganze Blatt** (`uhrzeiten_abschneiden`): nur wenn die Regel bei mindestens 40 % der beschriebenen Zellen etwas findet. Zelle für Zelle angewandt, schnitt sie an einem Blatt ohne Restzeiten 13 von 102 beschriebenen Zellen, darunter echte Züge („c3“ wurde „c“): In blasser Schrift reißen Striche, und die Lücke sieht aus wie der Abstand vor einer Uhrzeit. An dem Blatt mit Restzeiten waren es 73 von 101.
 
-**Messung an einem eigenen Handyfoto** (`data/messung_eigenes_foto.json`, nur Summenzahlen; Bild und Züge sind nicht im Repository): drei Blöcke zu 20 Zeilen, 95 Halbzüge, Kugelschreiber, hinter fast jedem Zug eine Restzeit. Der frühere Stand fand an dieser Kopie des Fotos 19 Zeilen je Block, und die Strahlsuche setzte 11 von 95 Halbzügen richtig (bei anderen Bildhöhen fehlten auch die ersten Zeilen).
-Mit allen 20 Zeilen, aber altem Zuschnitt, waren es 40, mit dem neuen Zuschnitt sind es 84. Betrachtet man jede Zelle allein in der richtigen Stellung, steht der wahre Zug in 86 statt 71 von 95 Fällen auf Rang 1. In 5 Varianten desselben Fotos (andere Größe, um 1° gedreht) waren es 73 bis 90.
-**Diese Zahlen sind optimistisch:** Die Schwellen für den Zuschnitt wurden an genau diesem Blatt gewählt, und die Varianten sind dasselbe Blatt. Als Gegenprobe auf Fehlschnitte: In 500 Zugbildern ohne Restzeit aus HCS schneidet die Uhrzeit-Regel 8-mal, jedes Mal rechts neben der Schrift (nach Augenschein). Schräge oder gewölbte Aufnahmen mit seitlicher Perspektive findet der Linienweg weiterhin nicht.
+**Drei Fassungen je Zelle** (`pf_raster.zellvarianten`, nur Linienformular): wie oben, mit um 8 % breiterem rechten Rand (Schrift läuft oft über das Linienende hinaus) und ohne die gedruckte Linie (neben ihr verliert blasse Schrift beim Spreizen des Kontrasts). Der Leser mittelt die Wahrscheinlichkeiten; das ist etwa die dreifache Rechenarbeit für das Modell.
+
+**Tempo ohne Verlust:** Das Modell bekommt bis zu 60 Bilder auf einmal (`pf_erkenner.STAPEL`), und die Suche bewertet alle Züge eines Halbzugs in einem gemeinsamen CTC-Durchlauf (`pf_ctc.logwahrscheinlichkeiten`). Auf beiden Blättern unten waren Verteilungen, Entscheidungen und Nachsuche vor und nach diesem Umbau bitgleich. In 4 abwechselnden Messungen (zwei Blätter, je zweimal) war die erste Suche 49 bis 67 % kürzer. Die Lesezeit schwankte dabei wegen anderer Rechnungen auf demselben Rechner zu stark für eine Angabe; das Modell allein brauchte in einer Einzelmessung mit Stapeln rund 30 % weniger Zeit. In der Cloud ist nichts davon gemessen.
+
+**Messung an zwei eigenen Blättern** (`data/messung_eigenes_foto.json`, nur Summenzahlen; Bilder und Züge sind nicht im Repository): dieselbe Partie mit 95 Halbzügen auf zwei Formularen mit drei Blöcken zu 20 Zeilen, einmal als Handyfoto (Kugelschreiber, hinter fast jedem Zug eine Restzeit), einmal als Scan (blasser Bleistift, ohne Restzeiten; der Scan des folgenden Abschnitts).
+Beim Foto fand der frühere Stand an dieser Kopie 19 Zeilen je Block, und die Strahlsuche setzte 11 von 95 Halbzügen richtig. Mit allen 20 Zeilen, aber altem Zuschnitt, waren es 40, mit dem neuen Zuschnitt 84, mit den drei Fassungen 89; mit der Perspektiventzerrung, die auch bei diesem leicht gekippten Foto greift, sind es in der Originalgröße 84. Betrachtet man jede Zelle allein in der richtigen Stellung, steht der wahre Zug in 88 statt 71 von 95 Fällen auf Rang 1.
+Jedes Blatt wurde in 6 Varianten gelesen (so wie es ist, in drei anderen Bildhöhen und um 1° nach beiden Seiten gedreht), vor und nach diesen Änderungen:
+
+| Blatt, 6 Varianten | wahrer Zug in der Zelle auf Rang 1, vorher | nachher | Strahlsuche richtig, vorher | nachher |
+|---|---|---|---|---|
+| Foto | 2 bis 28 | 86 bis 90 | 0 bis 23 | 77 bis 90 |
+| Scan | 67 bis 70, einmal 1 | 72 bis 76 | 34 bis 43, einmal 1 | 45 bis 63 |
+
+„Einmal 1“: In einer Bildhöhe fand der frühere Stand beim Scan das Raster nicht. **Die Trefferzahl der Strahlsuche schwankt stark:** Eine andere Bildgröße oder Strahlbreite verschiebt sie um viele Züge, weil ein früher Fehler die folgenden mitzieht. Die Werte je Zelle sind stabiler.
+**Diese Zahlen sind optimistisch:** Schwellen und Zellfassungen wurden an genau diesen zwei Blättern derselben Partie gewählt (unter anderem wurden 12 einzelne Bildaufbereitungen und 4 Mittelwerte daraus verglichen). Wie gut das auf anderen Formularen und Handschriften ist, ist nicht gemessen.
+
+**Seitlich gekippte Aufnahmen** (jedes Blatt künstlich verzerrt, eine Seite um 4 oder 8 % kürzer, nach links und rechts: 4 Fassungen je Blatt):
+
+| Blatt, 4 gekippte Fassungen | Strahlsuche richtig ohne Entzerrung | mit Entzerrung |
+|---|---|---|
+| Foto | 0 bis 1 | 85 bis 90 |
+| Scan | 0 bis 0 | 41 bis 58 |
+
+Ohne Entzerrung fand die App dort das Raster nicht. Gewölbte oder geknickte Blätter gleicht die Entzerrung nicht aus, und an echten gekippten Fotos ist sie nur an dem einen, leicht gekippten Handyfoto geprüft.
 Die Zellbereinigung (Papierton abziehen, gedruckte Linien löschen, Schrift aufrichten, `pf_raster.bereinige_zelle`) ist eingebaut, aber aus: Sie verbesserte das Lesen mit dem jetzigen Modell nicht.
 
 **Strahlsuche über die ganze Partie** (`pf_lesen.dekodiere`): Statt jede Zelle für sich zu lesen, bewertet die App Zugfolgen. Jede Hypothese ist eine legale Zugfolge, ihre Punktzahl ist die Summe der Logwahrscheinlichkeiten, mit denen das Bild jeder Zelle zum Zug passt,
@@ -110,24 +133,33 @@ Kein Zug wird in einer Stellung um mehr als diesen Wert schlechter gewertet als 
 
 **Korrigieren und weitersuchen** (`pf_lesen.Dekodierer`): Du änderst eine falsch gelesene Zelle in der Tabelle und startest die Nachsuche. Die geänderten Zellen gelten als bestätigt: Dort zählen nur Züge, die zum Text passen (`pf_pruefung.passende`), und die Zelle kostet nichts.
 Die Suche merkt sich die Strahlen aller Halbzüge und setzt bei der ersten geänderten Zelle neu an; die legalen Züge je Stellung und die Bildwerte je Zug werden ebenfalls gemerkt. Ein richtiger Zug macht oft die Zellen dahinter eindeutig.
-Der Strahl hat 100 statt 300 Hypothesen: Das ist etwa doppelt so schnell und kostet am Scan unten 2 richtige Halbzüge (bei 50 sind es nur 29).
+Der Strahl hat 100 statt 300 Hypothesen, das ist schneller. Mehr Breite hilft am Scan unten nicht: Mit 50, 100 und 300 Hypothesen sind 68, 65 und 52 Halbzüge richtig. Die höhere Punktzahl einer breiteren Suche gehört dort nicht zur richtigeren Partie.
 
 **Markierung unsicherer Zellen:** Die Anteile der Hypothesen am Ende der Suche sind überzuversichtlich (siehe Messung) und taugen nicht zum Markieren. Die App nimmt zwei Maße aus dem Bild der Zelle: den **Zellanteil** (Anteil des gewählten Zugs unter allen legalen Zügen der Stellung, wenn nur diese Zelle zählt;
 unter 0,95 heißt „⚠ unsicher“) und die **Passung** (log-Wahrscheinlichkeit des Zugs zum Bild minus die des wahrscheinlichsten Zeichenpfads; unter −3 heißt „✗ passt schlecht“). Die Schwellen sind an einem einzigen Scan gewählt. Die Spalte „Bild“ der Prüfung zeigt die Stufe, der Hinweis die Alternativen mit ihren Anteilen,
 und „Datenbanktauglich“ erscheint nur, wenn keine Zelle als unsicher markiert ist.
 
-**Folgefehler:** Spätere Fehler sind oft Folgen früherer: Nach einem falschen Zug stimmt die Stellung nicht mehr, und die Zellen dahinter passen schlecht oder werden ebenfalls falsch entschieden. Die App sucht die erste unsichere Zelle einer Kette (mindestens drei Viertel von acht Zellen unsicher, `pf_lesen.folgefehler_ab`)
-und sagt: Ab hier ist vermutlich ein früherer Fehler die Ursache. Sie bittet, von oben nach unten zu korrigieren, und beginnt bei der ersten Zelle, die schlecht passt (sonst der ersten unsicheren).
+**Unsichere Züge prüfen:** Solange Züge markiert sind, zeigt die App den ersten davon von oben: die Stellung davor, das Bild der Zelle und bis zu vier Züge zum Anklicken (der eingetragene zuerst, dann die nächstbesten nach Bild und Suche), dazu eine Liste aller legalen Züge. Jeder Klick bestätigt den Zug, die Suche läuft von dort neu, und der nächste markierte Zug erscheint. Durchgespielt mit der richtigen Antwort bei jedem Klick (`data/messung_eigenes_foto.json`, 4 Bildvarianten der zwei Blätter) war die Partie am Ende jedes Mal vollständig richtig:
+
+| Variante | Klicks | davon „der eingetragene Zug stimmt“ | richtiger Zug auf einem der Knöpfe | Partie richtig nach |
+|---|---|---|---|---|
+| Foto, Originalgröße | 31 | 25 | 30 von 31 | 27 Klicks |
+| Foto, um 1° gedreht | 39 | 37 | 39 von 39 | 16 Klicks |
+| Scan, Originalgröße | 68 | 54 | 64 von 68 | 68 Klicks |
+| Scan, andere Bildhöhe | 71 | 55 | 67 von 71 | 71 Klicks |
+
+Dass am Ende nichts falsch bleibt, ist an diesen vier Läufen gemessen, nicht garantiert: Ein falscher Zug ohne Markierung kann stehen bleiben, und die App sagt das.
+
+**Wo anfangen:** Spätere Fehler sind oft Folgen früherer, deshalb nennt die App immer die erste markierte Zelle. In den 12 Varianten der Tabelle oben war die erste falsche Zelle jedes Mal markiert; von zusammen 311 falschen Halbzügen waren 288 markiert, aber nur 288 der 672 markierten waren falsch. Eine frühere Fassung vermutete außerdem, ab welchem Zug ein früherer Fehler die Ursache ist, und riet, bei der ersten Zelle zu beginnen, die „schlecht passt“. Beides ist entfernt: Von den ausprobierten Regeln traf keine den ersten Fehler verlässlich, und beim Scan lag die erste schlecht passende Zelle in allen 6 Varianten hinter dem ersten Fehler.
 
 **Messung an einem eigenen Scan** (`data/messung_eigener_scan.json`, nur Summenzahlen; Bild und Züge sind privat und nicht im Repository): ein Ligaformular mit 95 Halbzügen in Bleistift-Schreibschrift auf gelbem Papier, drei Blöcke zu 20 Zeilen ohne senkrechte Linien, das Modell hat solche Schrift nicht gesehen.
-Die Zahlen dieses Abschnitts stammen vom Stand vor den Zugnummern und dem neuen Zuschnitt; der Scan wurde seither nicht erneut gemessen.
-Das Raster wird richtig gefunden. Der gierig gelesene Text stimmt in 10 von 95 Zellen ganz; die Strahlsuche setzt 37 von 95 Halbzügen richtig (39 %), der erste Fehler liegt bei Halbzug 16.
-Vor dem ersten Fehler ist kein Halbzug falsch (0), danach 58 von 79: ein Hinweis auf Folgefehler.
-Die Zuversicht der Suche ist zu hoch: 88 Halbzüge haben mindestens 90 % Anteil unter den Hypothesen, aber nur 36 davon sind richtig. Mit den Bildmaßen: 75 Halbzüge sind als unsicher markiert, darunter 52 der 58 falschen (6 falsche bleiben unmarkiert);
-16 Halbzüge passen schlecht, 15 davon sind falsch. Die Kette unsicherer Zellen beginnt bei Halbzug 22.
-Bestätigt man immer die erste falsche Zelle und sucht neu, ist die Partie nach 25 Korrekturen fehlerfrei; die Nachsuche braucht im Mittel 2,6 und höchstens 6,8 Sekunden.
-Lesen und erste Suche brauchten 6 und 10 Sekunden (ein Rechner, ein Lauf; mit 300 Hypothesen dauerte die Suche 22 statt 10 Sekunden).
-Für Schrift dieser Art reicht das Modell also nicht; die Korrekturrunde ersetzt das Nachlesen jeder Zelle nicht, hilft aber, mit den Markierungen am Anfang der Kette zu beginnen. Ein Nachtraining auf der eigenen Handschrift wäre der Hebel, ist aber nicht gemacht.
+Die Zahlen sind mit dem jetzigen Stand gemessen, am Scan in seiner vorliegenden Form; wie sehr die Trefferzahl der Suche mit der Bildvariante schwankt, zeigt die Tabelle oben. Zum Vergleich: Vor den Zellfassungen waren 37 Halbzüge richtig, und es brauchte 25 Korrekturen.
+Das Raster wird richtig gefunden. Der gierig gelesene Text stimmt in 14 von 95 Zellen (Schach- und Mattzeichen nicht gezählt); die Strahlsuche setzt 65 von 95 Halbzügen richtig (68 %), der erste Fehler liegt bei Halbzug 17.
+Vor dem ersten Fehler ist kein Halbzug falsch (0), danach 30 von 79: ein Hinweis auf Folgefehler.
+Die Zuversicht der Suche ist zu hoch: 84 Halbzüge haben mindestens 90 % Anteil unter den Hypothesen, aber nur 65 davon sind richtig. Mit den Bildmaßen: 74 Halbzüge sind als unsicher markiert, darunter 29 der 30 falschen (unmarkiert bleibt 1);
+5 Halbzüge passen schlecht, 4 davon sind falsch. Bei so blasser Schrift sind auch viele richtige Zellen markiert.
+Bestätigt man immer die erste falsche Zelle und sucht neu, ist die Partie nach 12 Korrekturen fehlerfrei.
+Für Schrift dieser Art reicht das Modell also nicht; die Prüfkarte ersetzt das Nachlesen vieler Zellen nicht, macht es aber zu einem Klick je Zelle. Ein Nachtraining auf der eigenen Handschrift wäre der Hebel, ist aber nicht gemacht.
 
 Der Weg vom Bild zum Zug hat zwei Teile, die in der Prüfung zusammenlaufen:
 
@@ -239,7 +271,7 @@ Das Raster ist der empfindlichste Teil: Mit der alten Voreinstellung lag nur etw
 
 ## Bewusst nicht enthalten
 
-* **Verlässlich Handschrift lesen.** „Foto lesen“ ist ein Gerüst mit einem kleinen Modell: Auf Blättern fremder Schreiber liest es etwa 6 von 10 Zellen ganz richtig, und echte deutsche Ligabögen hat es nie gesehen (deutsche Buchstaben kennt es aus eingesetzten Handschrift-Buchstaben und Schriften). An einem eigenen Ligaformular in Bleistift-Schreibschrift setzt die Strahlsuche 37 von 95 Halbzügen richtig (siehe oben); auf anderen Formularen ist es nicht gemessen. Das Raster findet die App nur bei gedruckten Zeilenlinien.
+* **Verlässlich Handschrift lesen.** „Foto lesen“ ist ein Gerüst mit einem kleinen Modell: Auf Blättern fremder Schreiber liest es etwa 6 von 10 Zellen ganz richtig, und echte deutsche Ligabögen hat es nie gesehen (deutsche Buchstaben kennt es aus eingesetzten Handschrift-Buchstaben und Schriften). An einem eigenen Ligaformular in Bleistift-Schreibschrift setzt die Strahlsuche 65 von 95 Halbzügen richtig (siehe oben), in anderen Bildvarianten desselben Blatts weniger; auf anderen Formularen ist es nicht gemessen. Das Raster findet die App nur bei gedruckten Zeilenlinien.
 * **Varianten, Kommentare, Uhrzeiten** des Formulars. Text mit Klammern wird gelesen, die Klammern gehen verloren (mit Hinweis).
 * **Andere Ausgangsstellungen:** nur die normale Grundstellung, kein Schach960, keine Partie ab FEN.
 * **Mehrere Fehler auf einmal.** Die Auflösung der Unklarheiten ist für eine einzelne Störung gemessen. Gibt es mehrere, stehen die Kandidaten trotzdem da, aber die Fortsetzung kann sich an einer zweiten Störung totlaufen; ein Regelverstoß stoppt die Prüfung, bis er behoben ist.

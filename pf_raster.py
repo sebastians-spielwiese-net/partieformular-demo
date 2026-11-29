@@ -16,7 +16,9 @@ from pf_entzerren import entzerrt, finde_raster, tinte
 
 MODELL_HOEHE, MODELL_BREITE = 64, 256
 LINKS_BESCHNITT = 0.05          # Anteil der Zellbreite, der links abgeschnitten wird (an 20 HCS-Blättern 238 statt 244 von 260 Zellen richtig gelesen: ohne 238, mit 5 % 244, mit 10 % 240)
-LINKS_ZUGABE_LINIENFORMULAR = 0.08  # Linienformular, Spalte Weiß: Anteil der Zellbreite, um den die Zelle links über den Linienanfang hinaus reicht (die Schrift beginnt oft davor); Schwarz wird links weder beschnitten noch erweitert
+RECHTS_ZUGABE_VARIANTE = 0.08   # Linienformular, zweite Fassung der Zelle: Anteil der Zellbreite, um den sie rechts über das Linienende hinaus reicht
+UHRZEIT_BLATTANTEIL = 0.4      # Linienformular: ab diesem Anteil beschriebener Zellen mit hochgestelltem Anhang gelten die Uhrzeit-Schnitte (an zwei Blättern: mit Restzeiten etwa 70 %, ohne 13 %)
+LINKS_ZUGABE_LINIENFORMULAR = 0.08 # Linienformular, Spalte Weiß: Anteil der Zellbreite, um den die Zelle links über den Linienanfang hinaus reicht (die Schrift beginnt oft davor); Schwarz wird links weder beschnitten noch erweitert
 
 
 @dataclass(frozen=True)
@@ -52,11 +54,17 @@ def vorbereiten(bild: Image.Image) -> Image.Image:
     return bild.convert("RGB") if bild.mode in ("RGB", "RGBA", "P", "CMYK") else bild.convert("L")
 
 
+def papierton(bild: Image.Image):
+    """Die mittlere Farbe (Median je Kanal) des Bildes; auf einem Formular ist das das Papier."""
+    a = np.asarray(bild.resize((64, 64), Image.BILINEAR))
+    return tuple(int(v) for v in np.median(a.reshape(-1, a.shape[2]), axis=0)) if a.ndim == 3 else int(np.median(a))
+
+
 def zugeschnitten(bild: Image.Image, r: Raster) -> Image.Image:
     """Gedrehtes und zugeschnittenes Bild (Weiß als Füllfarbe)."""
     r.pruefe()
-    if r.ecken is not None:
-        return entzerrt(bild, r.ecken)
+    if r.ecken is not None:                                  # beim Linienformular ragen die Ecken aus dem Bild: dort Papierton statt Weiß, sonst entstünden Kanten
+        return entzerrt(bild, r.ecken, fuellung=papierton(bild) if r.spaltenlage is not None else None)
     b = bild
     if abs(r.drehung) > 1e-9:
         b = b.rotate(r.drehung, resample=Image.BICUBIC, expand=True, fillcolor=(255, 255, 255) if b.mode == "RGB" else 255)
@@ -117,9 +125,10 @@ def zellboxen(breite: int, hoehe: int, r: Raster, bild_grau: np.ndarray | None =
     return zuege
 
 
-def zellen(bild: Image.Image, r: Raster) -> list[list[Image.Image]]:
+def zellen(bild: Image.Image, r: Raster, rechts_zugabe: float = 0.0) -> list[list[Image.Image]]:
     """Zellbilder je Zug: [[Weiß, Schwarz], …] in Zugfolge. Ränder der Zellen reichen minimal über die Linien hinaus, wie in den Trainingsbildern des Erkenners.
-    Beim Linienformular gilt ein anderer linker Rand (siehe `LINKS_ZUGABE_LINIENFORMULAR`), und eine hochgestellte Uhrzeit hinter dem Zug wird abgeschnitten."""
+    Beim Linienformular gilt ein anderer linker Rand (siehe `LINKS_ZUGABE_LINIENFORMULAR`), und hat das Blatt Restzeiten, wird die hochgestellte Uhrzeit hinter dem Zug
+    abgeschnitten (siehe `uhrzeiten_abschneiden`)."""
     z = zugeschnitten(bild, r)
     boxen = zellboxen(z.width, z.height, r, grau(z))
     rand = max(1, round(0.02 * z.height / r.zeilen))
@@ -129,15 +138,47 @@ def zellen(bild: Image.Image, r: Raster) -> list[list[Image.Image]]:
         zeile = []
         for spalte, (a, b, c, d) in enumerate(paar):
             if linienformular:
-                a = a - round(LINKS_ZUGABE_LINIENFORMULAR * (c - a)) if spalte == 0 else a
+                breite = c - a
+                a = a - round(LINKS_ZUGABE_LINIENFORMULAR * breite) if spalte == 0 else a
+                c = c + round(rechts_zugabe * breite)
             else:
                 a = a + round(LINKS_BESCHNITT * (c - a))         # die Zugnummer der Nachbarspalte reicht oft ein Stück in die Zelle
-            ausschnitt = z.crop((max(0, a), max(0, b - rand), min(z.width, c), min(z.height, d + rand)))
-            if linienformular:
-                ausschnitt = ohne_hochgestellte_uhrzeit(ausschnitt)
-            zeile.append(bereinige_zelle(ausschnitt) if r.bereinigen else ausschnitt)
+            zeile.append(z.crop((max(0, a), max(0, b - rand), min(z.width, c), min(z.height, d + rand))))
         out.append(zeile)
+    if linienformular:
+        out = uhrzeiten_abschneiden(out)
+    if r.bereinigen:
+        out = [[bereinige_zelle(zelle) for zelle in zeile] for zeile in out]
     return out
+
+
+def zellvarianten(bild: Image.Image, r: Raster) -> list[list[list[Image.Image]]]:
+    """Fassungen jeder Zelle, über deren Verteilungen der Leser mittelt; die erste ist die aus `zellen`. Beim Linienformular kommen zwei dazu: mit breiterem rechten Rand
+    (Schrift läuft oft über das Linienende hinaus) und ohne die gedruckte Linie (neben ihr verliert blasse Schrift beim Spreizen des Kontrasts). Sonst gibt es nur die eine."""
+    grund = zellen(bild, r)
+    if r.spaltenlage is None:
+        return [grund]
+    return [grund, zellen(bild, r, rechts_zugabe=RECHTS_ZUGABE_VARIANTE), [[ohne_gedruckte_linie(zelle) for zelle in zeile] for zeile in grund]]
+
+
+def ohne_gedruckte_linie(zelle: Image.Image) -> Image.Image:
+    """Pixelzeilen, die in mehr als der halben Breite um mindestens 60 Graustufen dunkler als das Papier sind (die gedruckte Zeilenlinie), samt je einer Nachbarzeile
+    auf Papierton setzen. Rückgabe in Graustufen."""
+    g = grau(zelle).astype(float)
+    papier = float(np.percentile(g, 75))
+    for y in np.where((g < papier - 60).mean(axis=1) > 0.5)[0]:
+        g[max(0, y - 1):y + 2] = papier
+    return Image.fromarray(g.astype(np.uint8))
+
+
+def uhrzeiten_abschneiden(paare: list[list[Image.Image]]) -> list[list[Image.Image]]:
+    """Entscheidet für das ganze Blatt: Nur wenn `ohne_hochgestellte_uhrzeit` bei mindestens `UHRZEIT_BLATTANTEIL` der beschriebenen Zellen etwas findet, schreibt der Spieler
+    Restzeiten, und die Schnitte gelten. Sonst bleiben alle Zellen, wie sie sind: In blasser Schrift reißen Striche, und vereinzelte Treffer schneiden dort den Zug selbst ab."""
+    geschnitten = [[ohne_hochgestellte_uhrzeit(zelle) for zelle in zeile] for zeile in paare]
+    treffer = [neu.width != alt.width for zeile_alt, zeile_neu in zip(paare, geschnitten) for alt, neu in zip(zeile_alt, zeile_neu) if not ist_leer(alt)]
+    if not treffer or sum(treffer) < UHRZEIT_BLATTANTEIL * len(treffer):
+        return paare
+    return geschnitten
 
 
 def ohne_hochgestellte_uhrzeit(zelle: Image.Image, luecke: float = 0.045, ab: float = 0.45, hoeher: float = 0.15) -> Image.Image:

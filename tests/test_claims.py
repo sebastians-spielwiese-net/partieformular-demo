@@ -226,20 +226,15 @@ def test_messung_eigener_scan_steht_in_der_readme():
     """Nur Summenzahlen eines privaten Scans (Bild und Züge sind nicht im Repository): jede Zahl der README aus data/messung_eigener_scan.json."""
     m = json.loads((WURZEL / "data" / "messung_eigener_scan.json").read_text(encoding="utf-8"))
     n = m["halbzuege_wahrheit"]
-    komma = lambda x: str(x).replace(".", ",")  # noqa: E731
-    assert f"Der gierig gelesene Text stimmt in {m['zellen_gierig_exakt']} von {n} Zellen ganz" in README
+    assert f"Der gierig gelesene Text stimmt in {m['zellen_gierig_exakt']} von {n} Zellen (" in README
     assert f"die Strahlsuche setzt {m['strahlsuche_richtig']} von {n} Halbzügen richtig ({round(100 * m['strahlsuche_richtig'] / n)} %)" in README
     assert f"der erste Fehler liegt bei Halbzug {m['erster_fehler_halbzug']}" in README
     assert f"Vor dem ersten Fehler ist kein Halbzug falsch ({m['vor_erstem_fehler_falsch']}), danach {m['nach_erstem_fehler_falsch']} von {m['nach_erstem_fehler_zellen']}" in README
     assert f"{m['sicher_ab_90_prozent']} Halbzüge haben mindestens 90 % Anteil" in README and f"nur {m['sicher_davon_richtig']} davon sind richtig" in README
-    assert f"{m['unsicher_markiert']} Halbzüge sind als unsicher markiert, darunter {m['unsicher_davon_falsch']} der {m['falsch_gesamt']} falschen ({m['falsch_ohne_markierung']} falsche bleiben unmarkiert)" in README
+    assert f"{m['unsicher_markiert']} Halbzüge sind als unsicher markiert, darunter {m['unsicher_davon_falsch']} der {m['falsch_gesamt']} falschen (unmarkiert bleibt {m['falsch_ohne_markierung']})" in README
     assert f"{m['schlecht_markiert']} Halbzüge passen schlecht, {m['schlecht_davon_falsch']} davon sind falsch" in README
-    assert f"Die Kette unsicherer Zellen beginnt bei Halbzug {m['folgefehler_ab_halbzug']}" in README
     assert f"nach {m['korrekturen_bis_fehlerfrei']} Korrekturen fehlerfrei" in README
-    assert f"im Mittel {komma(m['sekunden_nachsuche_mittel'])} und höchstens {komma(m['sekunden_nachsuche_max'])} Sekunden" in README
-    assert f"brauchten {m['sekunden_lesen']} und {m['sekunden_erste_suche']} Sekunden" in README
-    assert f"mit 300 Hypothesen dauerte die Suche {m['strahl_300_sekunden']} statt {m['strahl_100_sekunden']} Sekunden" in README
-    assert f"kostet am Scan unten {m['strahl_300_richtig'] - m['strahlsuche_richtig']} richtige Halbzüge (bei 50 sind es nur {m['strahl_50_richtig']})" in README
+    assert f"Mit 50, 100 und 300 Hypothesen sind {m['strahl_50_richtig']}, {m['strahlsuche_richtig']} und {m['strahl_300_richtig']} Halbzüge richtig" in README
     assert f"setzt die Strahlsuche {m['strahlsuche_richtig']} von {n} Halbzügen richtig (siehe oben)" in README
     assert m["strahl"] == 100 and m["falsch_gesamt"] == n - m["strahlsuche_richtig"]
     assert m["unsicher_davon_falsch"] + m["falsch_ohne_markierung"] == m["falsch_gesamt"]
@@ -247,13 +242,33 @@ def test_messung_eigener_scan_steht_in_der_readme():
 
 
 def test_messung_eigenes_foto_steht_in_der_readme():
-    """Nur Summenzahlen eines privaten Handyfotos (Bild und Züge sind nicht im Repository): jede Zahl der README aus data/messung_eigenes_foto.json."""
+    """Nur Summenzahlen zweier privater Blätter (Bilder und Züge sind nicht im Repository): jede Zahl der README aus data/messung_eigenes_foto.json."""
     m = json.loads((WURZEL / "data" / "messung_eigenes_foto.json").read_text(encoding="utf-8"))
     n = m["halbzuege_wahrheit"]
-    assert f"drei Blöcke zu {m['zeilen_je_block']} Zeilen, {n} Halbzüge" in README
-    assert f"fand an dieser Kopie des Fotos {m['zeilen_frueher']} Zeilen je Block, und die Strahlsuche setzte {m['strahlsuche_richtig_frueher']} von {n} Halbzügen richtig" in README
-    assert f"aber altem Zuschnitt, waren es {m['strahlsuche_richtig_alter_zuschnitt']}, mit dem neuen Zuschnitt sind es {m['strahlsuche_richtig']}." in README
+    assert f"dieselbe Partie mit {n} Halbzügen auf zwei Formularen mit drei Blöcken zu {m['zeilen_je_block']} Zeilen" in README
+    assert f"an dieser Kopie {m['zeilen_frueher']} Zeilen je Block, und die Strahlsuche setzte {m['strahlsuche_richtig_frueher']} von {n} Halbzügen richtig" in README
+    assert (f"aber altem Zuschnitt, waren es {m['strahlsuche_richtig_alter_zuschnitt']}, mit dem neuen Zuschnitt {m['strahlsuche_richtig_eine_fassung']}, "
+            f"mit den drei Fassungen {m['strahlsuche_richtig']};") in README
+    assert f"sind es in der Originalgröße {m['strahlsuche_richtig_mit_entzerrung']}." in README
     assert f"in {m['rang1']} statt {m['rang1_alter_zuschnitt']} von {n} Fällen auf Rang 1" in README
-    assert f"In {len(m['varianten'])} Varianten desselben Fotos (andere Größe, um 1° gedreht) waren es {min(m['varianten'])} bis {max(m['varianten'])}." in README
-    assert f"In {m['hcs_zellen_ohne_restzeit']} Zugbildern ohne Restzeit aus HCS schneidet die Uhrzeit-Regel {m['hcs_schnitte']}-mal" in README
+    v = m["varianten"]
+    assert all(len(reihe) == 6 for blatt in v.values() for reihe in blatt.values())
+    spanne = lambda werte: f"{min(werte)} bis {max(werte)}"  # noqa: E731
+    assert (f"| Foto | {spanne(v['foto_alt']['rang1'])} | {spanne(v['foto_neu']['rang1'])} | {spanne(v['foto_alt']['suche'])} | {spanne(v['foto_neu']['suche'])} |") in README
+    ohne_ausfall = lambda werte: f"{spanne([w for w in werte if w != 1])}, einmal 1"  # noqa: E731
+    assert (f"| Scan | {ohne_ausfall(v['scan_alt']['rang1'])} | {spanne(v['scan_neu']['rang1'])} | {ohne_ausfall(v['scan_alt']['suche'])} | {spanne(v['scan_neu']['suche'])} |") in README
+    assert f"schnitt sie an einem Blatt ohne Restzeiten {m['scan_uhrzeit_schnitte_je_zelle']} von {m['scan_beschrieben']} beschriebenen Zellen" in README
+    assert f"waren es {m['foto_uhrzeit_schnitte_je_zelle']} von {m['foto_beschrieben']}." in README
     assert f"auf den {m['hcs_blaetter']} Blättern des Datensatzes HCS bestätigen sie in keinem Fall" in README and m["hcs_blaetter_raster_abweichend"] == 0
+    k = m["suche_kuerzer_prozent"]
+    assert f"die erste Suche {k[0]} bis {k[1]} % kürzer" in README
+    for blatt, titel in (("foto", "Foto"), ("scan", "Scan")):
+        gekippt = m["seitlich"][blatt]
+        assert f"| {titel} | {spanne(gekippt['ohne'])} | {spanne(gekippt['mit'])} |" in README
+    mk = m["markierung"]
+    assert mk["erste_falsche_markiert"] == mk["varianten"]
+    assert (f"In den {mk['varianten']} Varianten der Tabelle oben war die erste falsche Zelle jedes Mal markiert; von zusammen {mk['falsch']} falschen Halbzügen waren {mk['falsch_markiert']} markiert, "
+            f"aber nur {mk['falsch_markiert']} der {mk['markiert']} markierten waren falsch.") in README
+    for lauf in m["pruefkarte"]:
+        assert lauf["am_ende_falsch"] == 0
+        assert f"| {lauf['name']} | {lauf['klicks']} | {lauf['stimmt']} | {lauf['auf_knopf']} von {lauf['klicks']} | {lauf['richtig_nach']} Klicks |" in README
