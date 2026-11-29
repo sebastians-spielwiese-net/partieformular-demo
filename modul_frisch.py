@@ -4,8 +4,9 @@ Hintergrund: Die Streamlit Community Cloud führt `app.py` bei jedem Lauf neu au
 mit geänderten Hilfsmodulen lief die App deshalb mit neuer `app.py` und alten Modulen weiter, bis jemand sie im Dashboard neu startete. `aktualisieren(__file__)` steht in
 `app.py` hinter den eigenen Imports und lädt die Module des App-Ordners neu, sobald eines geändert ist (Abhängigkeiten zuerst), ohne den Prozess neu zu starten.
 
-Grenzen: Wer `from modul import name` schreibt, behält den alten Wert; die Demos benutzen `import modul as kürzel`. Zustand im Modul (Caches mit `st.cache_*` in `app.py` eingeschlossen)
-bleibt nicht erhalten, wenn das Modul neu geladen wird. Diese Datei selbst wird nie neu geladen.
+Grenzen: Wer `from modul import name` schreibt, behält den alten Wert; die Demos benutzen `import modul as kürzel`. Zustand im Modul bleibt nicht erhalten, wenn das Modul neu
+geladen wird. Einträge in `st.cache_*` aus `app.py` dagegen überleben das Neuladen: Hält ein solcher Cache ein Objekt einer Klasse aus einem Hilfsmodul, muss die Klasse in den
+Cache-Schlüssel (z. B. `id(modul.Klasse)` als Argument ohne führenden Unterstrich), sonst arbeitet die neue `app.py` mit dem alten Objekt weiter. Diese Datei selbst wird nie neu geladen.
 """
 from __future__ import annotations
 

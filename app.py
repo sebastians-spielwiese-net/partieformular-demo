@@ -94,8 +94,14 @@ def _bild_vergessen() -> None:
 
 
 @st.cache_resource(show_spinner=False)
-def _erkenner(tta: bool = False) -> ER.Erkenner:
+def _erkenner_zur_klasse(klasse: int, tta: bool) -> ER.Erkenner:
     return ER.OnnxErkenner(tta=tta)
+
+
+def _erkenner(tta: bool = False) -> ER.Erkenner:
+    """Das Modell je Prozess nur einmal laden. Der Schlüssel enthält die Klasse: Lädt `modul_frisch` nach einem Update `pf_erkenner` neu, entsteht ein neues Objekt.
+    Ohne das bliebe das alte im Cache, und ihm fehlen neue Methoden."""
+    return _erkenner_zur_klasse(id(ER.OnnxErkenner), tta)
 
 
 def _raster() -> R.Raster:
