@@ -14,19 +14,23 @@ import pandas as pd
 import streamlit as st
 from PIL import Image
 
+# ruff: noqa: E402  (die Hilfsimporte stehen absichtlich hinter dem ersten Aufruf von modul_frisch)
+import modul_frisch
+
+modul_frisch.aktualisieren(__file__)      # vor den Hilfsimporten: nach einem Update neu laden, bevor einzelne Namen importiert werden
+
 import pf_ansicht as AN
 import pf_brett as B
 import pf_constants as C
 import pf_erkenner as ER
 import pf_lesen as LS
-import modul_frisch
 import pf_logik as L
 import pf_pgn as G
 import pf_pruefung as P
 import pf_raster as R
 import pf_schwaerzen as SW
 
-modul_frisch.aktualisieren(__file__)      # geänderte Hilfsmodule nach einem Update neu laden (die Cloud behält sie sonst bis zum Neustart)
+modul_frisch.aktualisieren(__file__)      # zweiter Aufruf: Stand der eben erst geladenen Hilfsmodule merken
 
 st.set_page_config(page_title="Partieformular → PGN – Sebastians Spielwiese", layout="wide")
 
