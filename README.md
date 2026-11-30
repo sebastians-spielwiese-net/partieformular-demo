@@ -146,6 +146,25 @@ Kein Zug wird in einer Stellung um mehr als diesen Wert schlechter gewertet als 
 Die Suche merkt sich die Strahlen aller Halbzüge und setzt bei der ersten geänderten Zelle neu an; die legalen Züge je Stellung und die Bildwerte je Zug werden ebenfalls gemerkt. Ein richtiger Zug macht oft die Zellen dahinter eindeutig.
 Der Strahl hat 100 statt 300 Hypothesen, das ist schneller. Mehr Breite hilft am Scan unten nicht: Mit 50, 100 und 300 Hypothesen sind 68, 65 und 52 Halbzüge richtig. Die höhere Punktzahl einer breiteren Suche gehört dort nicht zur richtigeren Partie.
 
+**Wie üblich ist der Zug?** (`pf_plausibel`, `data/messung_plausibilitaet.json`): Bild und Regeln lassen oft mehrere Züge offen. Die Punktzahl einer Hypothese enthält deshalb zusätzlich je Halbzug 0,5 mal log P(Zug | Stellung). Diese Wahrscheinlichkeit kommt aus einem linearen Modell mit 840 Merkmalen (Figur, Schlagen, Abtauschbilanz, hängende Figuren, Schach, Felder); es ist keine Engine und rechnet keine Züge voraus.
+Gelernt ist es aus 3500 Lichess-Partien vom Oktober 2026 (Lichess-Datenbank, CC0; beide Spieler 1300 bis 2100, Grundbedenkzeit ab 10 Minuten). An 400 getrennten Partien stand der gespielte Zug in 37,9 % der Stellungen auf Rang 1 und in 65,1 % unter den ersten drei (`data/zugplausibilitaet.json`; `tools/plausibel_lernen.py` erzeugt die Gewichte neu). Die App rechnet die Merkmale mit eigenem Schachcode, `tests/test_oracle_plausibel.py` rechnet sie mit python-chess nach.
+**Alle anderen Suchzahlen dieser README stammen aus Messungen ohne diese Bewertung.** Mit Gewicht 0 liefert die Suche an 12 gespeicherten Lesungen dieselben Züge und Anteile wie unmittelbar vor dem Einbau.
+
+| Messung (gleicher Code) | ohne | mit |
+|---|---|---|
+| 27 fremde Blätter (HCS), richtig von 591 Halbzügen | 545 | 557 |
+| Handyfoto, 6 Bildvarianten, richtig von 95: Mittel (Spanne) | 84,5 (77 bis 90) | 91,8 (85 bis 95) |
+| Scan, 6 Bildvarianten, richtig von 95: Mittel (Spanne) | 53,7 (45 bis 63) | 65,8 (51 bis 90) |
+| eigene Blätter, 12 Läufe: falsche Halbzüge | 311 | 194 |
+| davon ohne Markierung | 23 | 12 |
+| Prüfkarte, 4 Läufe: Klicks / davon „anderer Zug“ | 211 / 38 | 203 / 9 |
+
+Von den 12 Läufen an den eigenen Blättern wurden 10 besser, 1 blieb gleich, 1 wurde schlechter. Alle durchgespielten Läufe der Prüfkarte (stets mit der richtigen Antwort) endeten fehlerfrei, mit Bewertung mit 11 statt 40 Nachsuchen.
+
+**Grenzen:** Das Gewicht 0,5 wurde an den 27 fremden Blättern gewählt (555 richtig bei 0,25 und 0,75, 550 bei 1,0); der Gewinn dort ist deshalb eher zu hoch geschätzt. Die fremden Blätter sind nur die regelkonformen Anfänge, gelesen von einem Vergleichsmodell, das ohne sie trainiert wurde. Die eigenen Blätter sind zwei Formulare derselben Partie; an anderen Schreibern ist die Bewertung mit dem Modell der App nicht gemessen. Ein ungewöhnlicher Zug oder grober Fehler hat es jetzt schwerer, wenn er undeutlich geschrieben ist.
+
+**Preis:** Die erste Suche dauerte etwa doppelt so lang: beim Foto 10,3 statt 5,8 s, beim Scan 12,9 statt 6,1 s (Windows, 16 Kerne, Median aus 3 abwechselnden Läufen; Auslastung nach dem Lauf 26 %). Je Sitzung behält die Suche rund 11 MB mehr (Foto 93 statt 82 MB, Scan 98 statt 87 MB). Die Suche bewertet nur die Züge von Hypothesen, die noch unter die besten 100 kommen können; an den 12 gespeicherten Lesungen war das Ergebnis in allen Suchschritten dasselbe wie bei vollständiger Bewertung. In der Cloud ist nichts davon gemessen.
+
 **Markierung unsicherer Zellen:** Die Anteile der Hypothesen am Ende der Suche sind überzuversichtlich (siehe Messung) und taugen nicht zum Markieren. Die App nimmt zwei Maße aus dem Bild der Zelle: den **Zellanteil** (Anteil des gewählten Zugs unter allen legalen Zügen der Stellung, wenn nur diese Zelle zählt;
 unter 0,95 heißt „⚠ unsicher“) und die **Passung** (log-Wahrscheinlichkeit des Zugs zum Bild minus die des wahrscheinlichsten Zeichenpfads; unter −3 heißt „✗ passt schlecht“). Die Schwellen sind an einem einzigen Scan gewählt. Die Spalte „Bild“ der Prüfung zeigt die Stufe, der Hinweis die Alternativen mit ihren Anteilen,
 und „Datenbanktauglich“ erscheint nur, wenn keine Zelle als unsicher markiert ist.
@@ -297,7 +316,7 @@ Das Raster ist der empfindlichste Teil: Mit der alten Voreinstellung lag nur etw
 
 ## Bewusst nicht enthalten
 
-* **Verlässlich Handschrift lesen.** „Foto lesen“ ist ein Gerüst mit einem kleinen Modell: Auf Blättern fremder Schreiber liest es etwa 6 von 10 Zellen ganz richtig, und echte deutsche Ligabögen hat es nie gesehen (deutsche Buchstaben kennt es aus eingesetzten Handschrift-Buchstaben und Schriften). An einem eigenen Ligaformular in Bleistift-Schreibschrift setzt die Strahlsuche 65 von 95 Halbzügen richtig (siehe oben), in anderen Bildvarianten desselben Blatts weniger; auf anderen Formularen ist es nicht gemessen. Das Raster findet die App nur bei gedruckten Zeilenlinien.
+* **Verlässlich Handschrift lesen.** „Foto lesen“ ist ein Gerüst mit einem kleinen Modell: Auf Blättern fremder Schreiber liest es etwa 6 von 10 Zellen ganz richtig, und echte deutsche Ligabögen hat es nie gesehen (deutsche Buchstaben kennt es aus eingesetzten Handschrift-Buchstaben und Schriften). An einem eigenen Ligaformular in Bleistift-Schreibschrift setzt die Strahlsuche 65 von 95 Halbzügen richtig (siehe oben), in anderen Bildvarianten desselben Blatts weniger (gemessen ohne die Zugbewertung, siehe „Wie üblich ist der Zug?“); auf anderen Formularen ist es nicht gemessen. Das Raster findet die App nur bei gedruckten Zeilenlinien.
 * **Varianten, Kommentare, Uhrzeiten** des Formulars. Text mit Klammern wird gelesen, die Klammern gehen verloren (mit Hinweis).
 * **Andere Ausgangsstellungen:** nur die normale Grundstellung, kein Schach960, keine Partie ab FEN.
 * **Fehlende oder doppelte Züge selbst erkennen.** Die Stelle muss der Mensch finden und mit einem Knopf melden.
@@ -313,6 +332,7 @@ Das Raster ist der empfindlichste Teil: Mit der alten Voreinstellung lag nur etw
 * `test_notation.py`: jede in der App genannte Schreibweise, Joker, Ergebnisse, Unlesbares.
 * `test_pruefung.py`: Zufallspartien als Formular, Störungen, erfundene Züge, Begründungen, Fortsetzungstest, frühere Ursache.
 * `test_pgn.py`: Datum, Kopf, Zeilenumbruch, NAG, Text zu Zellen, Rundlauf.
+* `test_oracle_plausibel.py`: die Zugmerkmale der App gegen eine Referenz mit python-chess (`tests/plausibel_referenz.py`), Sonderstellungen und Zufallspartien.
 * `test_beispiele.py`: jedes Beispiel zeigt seinen Fall; `test_claims.py`: jede Zahl dieser README.
 * `test_ctc.py`, `test_raster.py`, `test_entzerren.py`, `test_lesen.py`: Foto lesen (siehe dort).
 * `test_app.py`: AppTest (Testfälle als Zustand, Vorschläge übernehmen, Tabelle bearbeiten über den Widget-Zustand, Foto nur nach Bestätigung, kein Bild-Cache); `test_lesen.py` auch die Automatik mit simuliertem Erkenner; `test_vorlage.py`: Linienformulare, Bereinigung, Strahlsuche; `test_schwaerzen.py`: Wert der Schwärzen-Komponente, Rahmen der Frontend-Datei; `test_modul_frisch.py`: geänderte Hilfsmodule werden nach einem Update neu geladen (`modul_frisch.py`, siehe unten); `test_runtime_imports.py`: Laufzeitpakete in `requirements.txt`, kein python-chess in der App.
@@ -320,10 +340,11 @@ Das Raster ist der empfindlichste Teil: Mit der alten Voreinstellung lag nur etw
 ## Dateien
 
 `app.py` (Oberfläche) · `pf_brett.py` (Schachregeln) · `pf_notation.py` (Zelle lesen) · `pf_pruefung.py` (Auflösung, Begründung, Partieprüfung) · `pf_pgn.py` (Kopf, PGN, Text zu Zellen) · `pf_logik.py` (Zellen ändern, Export wählen) ·
-`pf_schwaerzen.py` (Foto im Browser wählen und Namen schwärzen) · `modul_frisch.py` (lädt geänderte Hilfsmodule nach einem Update neu; die Streamlit Community Cloud behält sie sonst bis zum Neustart der App) · `pf_constants.py` (Beispiele, Texte) · `pf_ansicht.py` (Brett als SVG) · `pf_pieces.py` (Figuren) · `pf_raster.py` (Foto in Zellen), `pf_entzerren.py` (Raster finden, Perspektive), `pf_ctc.py` (CTC-Rechnung), `pf_erkenner.py` (ONNX-Modell, Simulation), `pf_lesen.py` (Foto lesen, Bildwahrscheinlichkeit) · `tools/messung.py`, `tools/zufall.py`, `tools/messung_hcs.py`, `tools/trocr_messung.py`, `tools/ocr_messung.py` (Messungen) · `data/messung.json`, `data/messung_stichprobe.json`, `data/hcs_beschriftungen.json`, `data/hcs_messung_*.json`.
+`pf_schwaerzen.py` (Foto im Browser wählen und Namen schwärzen) · `modul_frisch.py` (lädt geänderte Hilfsmodule nach einem Update neu; die Streamlit Community Cloud behält sie sonst bis zum Neustart der App) · `pf_constants.py` (Beispiele, Texte) · `pf_ansicht.py` (Brett als SVG) · `pf_pieces.py` (Figuren) · `pf_raster.py` (Foto in Zellen), `pf_entzerren.py` (Raster finden, Perspektive), `pf_ctc.py` (CTC-Rechnung), `pf_erkenner.py` (ONNX-Modell, Simulation), `pf_lesen.py` (Foto lesen, Bildwahrscheinlichkeit, Strahlsuche), `pf_plausibel.py` (wie üblich ist ein Zug) · `tools/plausibel_lernen.py` (lernt dessen Gewichte; braucht zusätzlich scipy) · `tools/messung.py`, `tools/zufall.py`, `tools/messung_hcs.py`, `tools/trocr_messung.py`, `tools/ocr_messung.py` (Messungen) · `data/messung.json`, `data/messung_stichprobe.json`, `data/hcs_beschriftungen.json`, `data/hcs_messung_*.json`.
 
 ## Quellen und Lizenzen
 
 * **Partien der Beispiele:** die Opernpartie (Morphy gegen Herzog Karl von Braunschweig und Graf Isouard, Paris 1858) und Légals Mattfalle (1750) sind gemeinfreie Lehrpartien; die Züge werden in den Tests mit python-chess nachgespielt. Die übrigen Beispiele sind Eigenbau.
 * **Figuren:** Satz „cburnett“ von Colin M. L. Burnett (Wikimedia Commons, BSD-Lizenz), Pfade aus `chess.svg` von python-chess, wie in den anderen Spielwiese-Demos.
-* **python-chess** (GPL-3.0 oder neuer) läuft nur in Tests und Messung. Eine Lizenz für den Code dieser Demo ist noch nicht festgelegt.
+* **Zugbewertung:** Gewichte gelernt aus Partien der [Lichess-Datenbank](https://database.lichess.org) (CC0); die Partien selbst sind nicht im Repository.
+* **python-chess** (GPL-3.0 oder neuer) läuft nur in Tests, Messung und beim Lernen der Gewichte. Eine Lizenz für den Code dieser Demo ist noch nicht festgelegt.

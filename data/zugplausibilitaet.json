@@ -1,0 +1,22 @@
+{
+ "quelle": "Lichess-Datenbank (CC0), Partien Oktober 2026",
+ "auswahl": "beide Spieler 1300 bis 2100, Grundbedenkzeit ab 600 s, mindestens 20 Halbzüge, jeder zweite Halbzug",
+ "merkmale": 840,
+ "partien_lernen": 3500,
+ "partien_pruefen": 400,
+ "schritte": 150,
+ "lernpartien": {
+  "stellungen": 119490,
+  "log_wahrscheinlichkeit": -2.1166,
+  "ohne_wissen": -3.2456,
+  "rang1_prozent": 37.7,
+  "top3_prozent": 64.9
+ },
+ "pruefpartien": {
+  "stellungen": 13709,
+  "log_wahrscheinlichkeit": -2.1117,
+  "ohne_wissen": -3.2204,
+  "rang1_prozent": 37.9,
+  "top3_prozent": 65.1
+ }
+}

@@ -250,6 +250,12 @@ class Stellung:
             self._legal = [z for z in self._pseudo() if self._koenig_sicher(z)]
         return self._legal
 
+    def hat_legalen_zug(self) -> bool:
+        """Wie `bool(legale_zuege())`, hört aber beim ersten erlaubten Zug auf."""
+        if self._legal is not None:
+            return bool(self._legal)
+        return any(self._koenig_sicher(z) for z in self._pseudo())
+
     def _koenig_sicher(self, zug: Zug) -> bool:
         nxt = self.ausfuehren(zug)
         k = nxt.koenig(self.am_zug)

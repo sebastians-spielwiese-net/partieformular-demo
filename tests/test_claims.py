@@ -294,6 +294,48 @@ def test_messung_eigenes_foto_steht_in_der_readme():
     assert pf_lesen.NACH_LUECKE == 2 and "wenn mindestens zwei beschriebene folgen" in README
 
 
+def test_messung_plausibilitaet_steht_in_der_readme():
+    """Die Zahlen zur Zugbewertung kommen aus data/zugplausibilitaet.json (Lernlauf) und data/messung_plausibilitaet.json (nur Summenzahlen)."""
+    import pf_lesen
+    import pf_plausibel
+    lern = json.loads((WURZEL / "data" / "zugplausibilitaet.json").read_text(encoding="utf-8"))
+    m = json.loads((WURZEL / "data" / "messung_plausibilitaet.json").read_text(encoding="utf-8"))
+    komma = lambda x: f"{x}".replace(".", ",")  # noqa: E731
+    gewicht = komma(m["gewicht"])
+    assert pf_lesen.PLAUSIBEL_GEWICHT == m["gewicht"] and f"je Halbzug {gewicht} mal log P(Zug | Stellung)" in README
+    assert lern["merkmale"] == pf_plausibel.N_MERKMALE and f"linearen Modell mit {lern['merkmale']} Merkmalen" in README
+    assert f"aus {lern['partien_lernen']} Lichess-Partien" in README
+    p = lern["pruefpartien"]
+    assert f"An {lern['partien_pruefen']} getrennten Partien stand der gespielte Zug in {komma(p['rang1_prozent'])} % der Stellungen auf Rang 1 und in {komma(p['top3_prozent'])} % unter den ersten drei" in README
+
+    f = m["fremde_blaetter"]
+    je = f["richtig_je_gewicht"]
+    assert f"| {f['blaetter']} fremde Blätter (HCS), richtig von {f['halbzuege']} Halbzügen | {je['0.0']} | {je[str(m['gewicht'])]} |" in README
+    assert max(je, key=je.get) == str(m["gewicht"]), "gewählt wurde das beste der geprüften Gewichte"
+    assert je["0.25"] == je["0.75"] and f"({je['0.25']} richtig bei 0,25 und 0,75, {je['1.0']} bei 1,0)" in README
+    ohne, mit = m["eigene_blaetter"]["ohne"], m["eigene_blaetter"]["mit"]
+    for art, name in (("foto", "Handyfoto"), ("scan", "Scan")):
+        werte = [f"{komma(x[art]['mittel'])} ({x[art]['kleinste']} bis {x[art]['groesste']})" for x in (ohne, mit)]
+        assert f"| {name}, {mit[art]['varianten']} Bildvarianten, richtig von 95: Mittel (Spanne) | {werte[0]} | {werte[1]} |" in README
+    assert f"| eigene Blätter, 12 Läufe: falsche Halbzüge | {ohne['falsch']} | {mit['falsch']} |" in README
+    assert f"| davon ohne Markierung | {ohne['unmarkiert_falsch']} | {mit['unmarkiert_falsch']} |" in README
+    besser, gleich, schlechter = m["eigene_blaetter"]["besser_gleich_schlechter"]
+    assert f"wurden {besser} besser, {gleich} blieb gleich, {schlechter} wurde schlechter" in README
+
+    laeufe = m["pruefkarte"]["laeufe"]
+    summe = {b: {k: sum(x[k] for x in laeufe if x["mit_bewertung"] == b) for k in ("klicks", "anderer_zug", "am_ende_falsch", "nachsuchen")} for b in (False, True)}
+    assert len(laeufe) == 8 and all(x["am_ende_falsch"] == 0 for x in laeufe) and "endeten fehlerfrei" in README
+    assert f"| Prüfkarte, 4 Läufe: Klicks / davon „anderer Zug“ | {summe[False]['klicks']} / {summe[False]['anderer_zug']} | {summe[True]['klicks']} / {summe[True]['anderer_zug']} |" in README
+    assert f"mit Bewertung mit {summe[True]['nachsuchen']} statt {summe[False]['nachsuchen']} Nachsuchen" in README
+
+    z, s = m["erste_suche_s"], m["suche_behaelt_mb"]
+    assert f"beim Foto {komma(z['foto']['mit'])} statt {komma(z['foto']['ohne'])} s, beim Scan {komma(z['scan']['mit'])} statt {komma(z['scan']['ohne'])} s" in README
+    assert all(1.7 <= z[a]["mit"] / z[a]["ohne"] <= 2.2 for a in ("foto", "scan")), "„etwa doppelt so lang“"
+    assert f"(Foto {s['foto']['mit']} statt {s['foto']['ohne']} MB, Scan {s['scan']['mit']} statt {s['scan']['ohne']} MB)" in README
+    assert all(10 <= s[a]["mit"] - s[a]["ohne"] <= 12 for a in ("foto", "scan")), "„rund 11 MB mehr“"
+    assert m["pruefung_der_umsetzung"] == {"gewicht_0_gleich_vorher": [12, 12], "abkuerzung_gleich_vollstaendig": [12, 12]} and "an 12 gespeicherten Lesungen" in README
+
+
 def test_messung_speicher_steht_in_der_readme_und_passt_zur_stapelgroesse():
     """Die README-Zahlen zum Speicher kommen aus data/messung_speicher.json, und gemessen wurde die Stapelgröße, die die App benutzt."""
     import pf_erkenner

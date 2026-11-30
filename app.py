@@ -297,7 +297,7 @@ def _pruefkarte(offen: dict, zug, bewerter) -> None:
         rest = "noch 1 unsicherer Zug" if len(offen) == 1 else f"noch {len(offen)} unsichere Züge"
         st.markdown(f"**⚠ {zug.beschriftung}: {'Welcher Zug wurde hier gespielt?' if u.frei else 'Welcher Zug steht hier?'}** · {rest}")
         if u.frei:
-            st.caption("Zu diesem Zug gibt es keinen lesbaren Eintrag. Der Vorschlag folgt allein aus den Zellen davor und dahinter.")
+            st.caption("Zu diesem Zug gibt es keinen lesbaren Eintrag. Der Vorschlag folgt aus den Zellen davor und dahinter und daraus, welche Züge in so einer Stellung üblich sind.")
         brett, steuer = st.columns([2, 3])
         with brett:
             zuege = [legal[s] for s in kandidaten]
@@ -698,7 +698,9 @@ with st.expander("📖 So arbeitet die App und wo sie an Grenzen kommt"):
 * **Entschlüsseln:** Eine Strahlsuche über die ganze Partie nimmt den wahrscheinlichsten Verlauf, in dem jeder Zug legal ist. Ein falsch gelesener Zug, der die Folgezellen unmöglich macht, verliert gegen den richtigen.
   Ein früher Fehler zieht aber spätere Züge mit. Unter „Unsichere Züge prüfen“ gehst Du die unsicheren Zellen von oben nach unten durch und klickst den richtigen Zug an. Bestätigst Du den eingetragenen Zug, geht es
   sofort weiter; wählst Du einen anderen, sucht die App von dort neu.
-* **Fehler auf dem Formular:** Eine einzelne leere Zelle zwischen beschriebenen überbrückt die App und erschließt den Zug aus den Nachbarzellen. Zwei leere Zellen nacheinander gelten als Ende der Partie.
+* **Übliche Züge:** Passen mehrere Züge ähnlich gut zum Bild, bevorzugt die Suche den, den Menschen in so einer Stellung eher spielen. Das hat sie aus Lichess-Partien von Spielern mit 1300 bis 2100 Wertungspunkten gelernt
+  (ein kleines Modell, keine Schach-Engine: Es rechnet keine Züge voraus). Ein ungewöhnlicher Zug oder ein grober Fehler hat es deshalb schwerer; ist er undeutlich geschrieben, prüfe ihn.
+* **Fehler auf dem Formular:** Eine einzelne leere Zelle zwischen beschriebenen überbrückt die App und erschließt den Zug aus den Nachbarzellen und aus dem, was üblich ist. Zwei leere Zellen nacheinander gelten als Ende der Partie.
   Ist ein Zug vergessen oder doppelt notiert, passt dahinter fast nichts mehr: Das sagst Du der App mit „Hier fehlt ein Zug“ oder „Diese Zelle streichen“. Von selbst erkennt sie es nicht.
 * **Prüfen:** Jeder Zug wird gegen die Schachregeln geprüft (eigener Zuggenerator, gegen python-chess getestet). Mehrere mögliche Züge, ein unleserliches Zeichen oder ein Regelverstoß erscheinen unter „Nacharbeit“ mit Vorschlägen.
 * **Grenzen:** Handschrift verlässlich lesen kann die App nicht. Bleistift, Schreibschrift und fremde Schreiber sind schwer; echte deutsche Ligabögen hat das Modell kaum gesehen. Varianten, Kommentare und Zeitangaben werden nicht übernommen,

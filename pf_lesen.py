@@ -8,6 +8,7 @@ Zwei Wege führen vom Bild zum Zug, und beide laufen in `pf_pruefung` zusammen:
 """
 from __future__ import annotations
 
+import heapq
 import io
 from dataclasses import dataclass, field, replace
 
@@ -16,6 +17,7 @@ from PIL import Image
 
 import pf_brett as B
 import pf_ctc as C
+import pf_plausibel as PL
 import pf_raster as R
 from pf_erkenner import Erkenner
 
@@ -23,6 +25,7 @@ ZELLEN_JE_SCHRITT = 8         # Halbzüge, die der Erkenner beim Lesen eines For
 SCHWELLE_ZEICHEN = 0.6       # Zeichen mit geringerer Sicherheit werden zu „?“
 SCHWELLE_PASSUNG = -3.0       # Passung (log P des Zugs zum Zellbild minus log P des besten Zeichenpfads) darunter: der Zug passt schlecht zur Zelle
 SCHWELLE_UNSICHER = 0.95      # Zug, den das Bild der Zelle allein mit weniger Anteil unter den legalen Zügen sieht, gilt als unsicher (siehe `Entscheidung.unsicher`)
+PLAUSIBEL_GEWICHT = 0.5      # so stark zählt log P(Zug | Stellung) aus `pf_plausibel` neben dem Bildwert; gewählt an Blättern, die das Modell nie sah (data/messung_plausibilitaet.json)
 NACH_LUECKE = 2               # so viele beschriebene Zellen müssen auf eine einzelne leere folgen, damit sie als Lücke in der Partie gilt und nicht als ihr Ende
 
 
@@ -255,7 +258,7 @@ class Entscheidung:
     zellanteil: float = 1.0                            # Anteil des Zugs unter allen legalen Zügen der Stellung, wenn nur das Bild dieser Zelle zählt
     bild_alternativen: list = field(default_factory=list)   # [(SAN, Anteil)] die nächsten Züge nach dem Bild dieser Zelle allein
     passung: float = 0.0                               # log P(Zug | Zellbild) minus log P des wahrscheinlichsten Zeichenpfads der Zelle: nahe 0 heißt, der Zug ist genau das, was das Bild zeigt
-    frei: bool = False                                 # zu diesem Halbzug gibt es keinen lesbaren Eintrag (`ZellLesung.frei`): der Zug folgt allein aus den Zellen davor und dahinter
+    frei: bool = False                                 # zu diesem Halbzug gibt es keinen lesbaren Eintrag (`ZellLesung.frei`): der Zug folgt aus den Zellen davor und dahinter und aus der Plausibilität
 
     def passt_schlecht(self) -> bool:
         """Der gewählte Zug weicht deutlich von dem ab, was das Bild der Zelle zeigt. An einem eigenen Scan waren 4 von 5 so markierten Halbzügen falsch (mit der Stufe „unsicher“ allein: 29 von 30 falschen, aber auch viele richtige)."""
@@ -274,19 +277,24 @@ def _stellungsschluessel(st: B.Stellung) -> tuple:
 class Dekodierer:
     """Strahlsuche über die Halbzüge (Beschreibung bei `dekodiere`) mit Gedächtnis, damit eine Nachsuche nach einer Korrektur schnell ist:
     * Die Strahlen aller Halbzüge bleiben erhalten; ändert sich eine bestätigte Zelle, setzt `lauf` beim Strahl vor dieser Zelle wieder an, alles davor wird nicht neu gerechnet.
-    * Die legalen Züge samt SAN je Stellung und die Bildwerte je (Halbzug, Zug) werden gemerkt und über alle Läufe wiederverwendet."""
+    * Die legalen Züge samt SAN je Stellung, die Bildwerte je (Halbzug, Zug) und die Zugplausibilitäten je Stellung werden gemerkt und über alle Läufe wiederverwendet.
+    `gewicht`: so stark zählt die Plausibilität des Zugs (`pf_plausibel`) neben dem Bildwert; 0 schaltet sie ab."""
 
-    def __init__(self, lesung: FormularLesung, strahl: int = 100, strafdeckel: float | None = 12.0):
+    def __init__(self, lesung: FormularLesung, strahl: int = 100, strafdeckel: float | None = 12.0, gewicht: float = PLAUSIBEL_GEWICHT):
         self.zellen = []
         for c in lesung.zellen:
             if (c.leer and not c.frei) or c.logp is None:
                 break
             self.zellen.append(c)
-        self.strahl, self.strafdeckel = strahl, strafdeckel
+        if gewicht < 0:
+            raise ValueError("gewicht darf nicht negativ sein")          # die Abkürzung in `_schritt` setzt voraus, dass die Plausibilität nie etwas hinzugibt
+        self.strahl, self.strafdeckel, self.gewicht = strahl, strafdeckel, gewicht
+        self._plausibel: dict[tuple, tuple] = {}
         self._punkte: dict[tuple[int, str], float] = {}
         self._zuege: dict[tuple, list] = {}
         self._leer: dict[int, float] = {}
-        self.strahlen: list[list] = [[(0.0, B.Stellung.start(), ())]]       # strahlen[p]: Hypothesen (Punktzahl, Stellung, Zugfolge) nach p Halbzügen
+        # strahlen[p]: Hypothesen (Punktzahl, Stellung, Zugfolge in SAN, (letzter Zug, Zug davor)) nach p Halbzügen
+        self.strahlen: list[list] = [[(0.0, B.Stellung.start(), (), (None, None))]]
         self._fest: dict[int, str] = {}
         self.gescheitert: int | None = None                                # Halbzug, an dem eine bestätigte Zelle zu keiner Hypothese passte
 
@@ -295,7 +303,7 @@ class Dekodierer:
         werden nicht neu gerechnet. Was davon eine inzwischen geänderte Bestätigung betrifft, verwirft `lauf` wie sonst auch."""
         self.strahlen = alt.strahlen[:bis + 1]
         self._fest = {k: v for k, v in alt._fest.items() if k < len(self.strahlen) - 1}
-        self._zuege = alt._zuege
+        self._zuege, self._plausibel = alt._zuege, alt._plausibel
         self._punkte = {k: v for k, v in alt._punkte.items() if k[0] < bis}
 
     def punkte(self, ply: int, san: str) -> float:
@@ -321,35 +329,66 @@ class Dekodierer:
             self._zuege[k] = [(st.san(z), z) for z in st.legale_zuege()]
         return self._zuege[k]
 
+    def plausibel(self, st: B.Stellung, letzte: tuple, zuege: list) -> tuple:
+        """log P(Zug | Stellung) aus `pf_plausibel` für jeden Eintrag von `zuege` (= `self.zuege(st)`), in dieser Reihenfolge; `letzte` = (letzter Zug, Zug davor).
+        Als Schlüssel dient die Zugliste selbst: Es gibt je Stellung genau eine, und sie bleibt in `_zuege` erhalten. So wird die Stellung nicht ein zweites Mal gespeichert."""
+        k = (id(zuege), letzte, st.zugnummer <= 10)
+        werte = self._plausibel.get(k)
+        if werte is None:
+            werte = self._plausibel[k] = tuple(PL.log_wahrscheinlichkeiten(st, [z for _, z in zuege], *letzte))
+        return werte
+
     def _schritt(self, hyp: list, ply: int, fest: dict[int, str]) -> list | None:
+        """Die besten `strahl` Fortsetzungen um einen Halbzug. Punktzahl einer Fortsetzung: bisherige Punkte + Bildwert der Zelle + `gewicht` · log P(Zug | Stellung).
+        Die Plausibilität ist nie positiv. Deshalb werden die Hypothesen in der Reihenfolge ihres besten Bildwerts bearbeitet; sobald selbst dieser nicht mehr unter die
+        besten `strahl` kommt, kann keine der übrigen Hypothesen mehr etwas beitragen (das Ergebnis ist dasselbe wie ohne diese Abkürzung)."""
         import pf_notation as N
         import pf_pruefung as P
 
-        kandidaten = []                                     # (Punktzahl, Index der Hypothese, Zug, SAN)
         if ply not in fest:
-            self.vorrechnen(ply, [st for _, st, _ in hyp])
-        for h, (score, st, folge) in enumerate(hyp):
+            self.vorrechnen(ply, [st for _, st, _, _ in hyp])
+        offen = []                                          # (Obergrenze, Index der Hypothese, [(Nummer des Zugs, Zug, SAN, Punkte ohne Plausibilität)])
+        for h, (score, st, _, _) in enumerate(hyp):
             if st.ende() in ("matt", "patt", "material"):   # die Partie ist zu Ende: eine weitere Zelle muss leer aussehen, sonst kostet sie die Hypothese Punkte
                 if ply not in self._leer:
                     self._leer[ply] = C.logwahrscheinlichkeit(self.zellen[ply].logp, [])
                 leer = self._leer[ply]
-                kandidaten.append((score + (max(leer, -self.strafdeckel) if self.strafdeckel is not None else leer), h, None, None))
+                wert = score + (max(leer, -self.strafdeckel) if self.strafdeckel is not None else leer)
+                offen.append((wert, h, [(0, None, None, wert)]))
                 continue
             zuege = self.zuege(st)
             if ply in fest:                                 # bestätigte Zelle: nur Züge, die zum Text passen, und die Zelle kostet nichts
                 passend = set(P.passende(st, N.lese(fest[ply]))[0])
-                for s, z in zuege:
-                    if z in passend:
-                        kandidaten.append((score, h, z, s))
-                continue
-            werte = [self.punkte(ply, s) for s, _ in zuege]
-            boden = (max(werte) - self.strafdeckel) if (self.strafdeckel is not None and werte) else None
-            for (s, z), w in zip(zuege, werte):
-                kandidaten.append((score + (max(w, boden) if boden is not None else w), h, z, s))
-        if not kandidaten:
+                reihe = [(i, z, s, score) for i, (s, z) in enumerate(zuege) if z in passend]
+            else:
+                werte = [self.punkte(ply, s) for s, _ in zuege]
+                boden = (max(werte) - self.strafdeckel) if (self.strafdeckel is not None and werte) else None
+                reihe = [(i, z, s, score + (max(w, boden) if boden is not None else w)) for i, ((s, z), w) in enumerate(zip(zuege, werte))]
+            if reihe:
+                offen.append((max(r[3] for r in reihe), h, reihe))
+        if not offen:
             return None
-        kandidaten.sort(key=lambda k: -k[0])
-        return [(score, hyp[h][1] if z is None else hyp[h][1].ausfuehren(z), hyp[h][2] if z is None else hyp[h][2] + (s,)) for score, h, z, s in kandidaten[:self.strahl]]
+        offen.sort(key=lambda o: (-o[0], o[1]))
+        kandidaten, beste = [], []                          # (-Punktzahl, Index der Hypothese, Nummer des Zugs, Zug, SAN); `beste`: die `strahl` höchsten Punktzahlen bisher
+        for grenze, h, reihe in offen:
+            if len(beste) == self.strahl and grenze < beste[0]:
+                break
+            _, st, _, letzte = hyp[h]
+            plaus = self.plausibel(st, letzte, self.zuege(st)) if self.gewicht and reihe[0][1] is not None else None
+            for i, z, s, wert in reihe:
+                if plaus is not None:
+                    wert += self.gewicht * plaus[i]
+                kandidaten.append((-wert, h, i, z, s))
+                if len(beste) < self.strahl:
+                    heapq.heappush(beste, wert)
+                elif wert > beste[0]:
+                    heapq.heapreplace(beste, wert)
+        kandidaten.sort(key=lambda k: k[:3])                # bei gleicher Punktzahl: erst die frühere Hypothese, dann der frühere Zug
+        neu = []
+        for minus, h, _, z, s in kandidaten[:self.strahl]:
+            _, st, folge, letzte = hyp[h]
+            neu.append((-minus, st, folge, letzte) if z is None else (-minus, st.ausfuehren(z), folge + (s,), (z, letzte[0])))
+        return neu
 
     def lauf(self, fest: dict[int, str] | None = None, temperatur: float = 1.0) -> list[Entscheidung]:
         """Sucht (weiter) mit den bestätigten Zellen `fest` (Halbzug -> Zelltext). Rückgabe: je Halbzug die Entscheidung der besten Hypothese."""
@@ -396,13 +435,15 @@ class Dekodierer:
         return out
 
 
-def dekodiere(lesung: FormularLesung, strahl: int = 100, strafdeckel: float | None = 12.0, temperatur: float = 1.0, fest: dict[int, str] | None = None) -> list[Entscheidung]:
+def dekodiere(lesung: FormularLesung, strahl: int = 100, strafdeckel: float | None = 12.0, temperatur: float = 1.0, fest: dict[int, str] | None = None,
+              gewicht: float = PLAUSIBEL_GEWICHT) -> list[Entscheidung]:
     """Die wahrscheinlichste legale Partie zu den gelesenen Zellen: Strahlsuche über die Halbzüge. Jede Hypothese ist eine legale Zugfolge; ihre Punktzahl ist die Summe der
-    Logwahrscheinlichkeiten, mit denen das Bild jeder Zelle zum jeweiligen Zug passt. Ein falsch gelesener Zug, der zu einer Stellung führt, in der die Folgezellen nicht mehr passen,
+    Logwahrscheinlichkeiten, mit denen das Bild jeder Zelle zum jeweiligen Zug passt, dazu `gewicht` mal log P(Zug | Stellung) aus `pf_plausibel` (wie üblich der Zug in einer
+    echten Partie ist; auch bei bestätigten und freien Zellen). Ein falsch gelesener Zug, der zu einer Stellung führt, in der die Folgezellen nicht mehr passen,
     verliert gegen den richtigen. `strafdeckel` begrenzt den Abzug für eine Zelle: Kein Zug wird in einer Stellung um mehr als diesen Wert schlechter gewertet als der beste Zug dort,
     damit eine unleserliche Zelle die Partie nicht abbricht und die Folgezellen den richtigen Zug bestimmen können (None: kein Deckel). Die Suche endet bei der ersten leeren Zelle, die nicht frei ist
     (`ueberbruecke`: eine einzelne leere Zelle zwischen beschriebenen ist frei, und an ihr ist jeder legale Zug ohne Abzug möglich);
     eine beendete Partie (Matt, Patt) bleibt im Rennen und zahlt für weitere nicht leere Zellen nur, was die Zelle als leer unwahrscheinlich ist; `strahl` Hypothesen bleiben je Halbzug erhalten.
     `fest` (Halbzug -> Zelltext): vom Nutzer bestätigte Zellen. Dort zählen nur Züge, die zum Text passen, und die Zelle kostet nichts. `temperatur` > 1 flacht die Anteile ab.
     Rückgabe: je Halbzug der Zug der besten Hypothese, sein Anteil an den Hypothesen am Ende und die stärksten Alternativen. Für mehrere Läufe nacheinander: `Dekodierer`."""
-    return Dekodierer(lesung, strahl, strafdeckel).lauf(fest, temperatur)
+    return Dekodierer(lesung, strahl, strafdeckel, gewicht).lauf(fest, temperatur)

@@ -1,0 +1,188 @@
+{
+ "hinweis": "Nur Summenzahlen. Eigene Blätter: dieselbe Partie mit 95 Halbzügen als Handyfoto und als Scan, je 6 Bildvarianten (Bilder und Züge sind nicht im Repository). Fremde Blätter: Blätter des HCS-Datensatzes, die ein ohne sie trainiertes Vergleichsmodell nie sah, jeweils nur der regelkonforme Anfang (mindestens 6 Halbzüge).",
+ "datum": "2026-11-30",
+ "gewicht": 0.5,
+ "fremde_blaetter": {
+  "blaetter": 27,
+  "halbzuege": 591,
+  "richtig_je_gewicht": {
+   "0.0": 545,
+   "0.25": 555,
+   "0.5": 557,
+   "0.75": 555,
+   "1.0": 550
+  }
+ },
+ "eigene_blaetter": {
+  "ohne": {
+   "richtig": {
+    "foto_H1400": 89,
+    "foto_H1700": 77,
+    "foto_H2200": 90,
+    "foto_dreh-1": 90,
+    "foto_dreh1": 77,
+    "foto_orig": 84,
+    "scan_H1400": 51,
+    "scan_H1700": 63,
+    "scan_H2200": 45,
+    "scan_dreh-1": 49,
+    "scan_dreh1": 51,
+    "scan_orig": 63
+   },
+   "falsch": 311,
+   "unmarkiert_falsch": 23,
+   "markiert": 672,
+   "passt_schlecht": 0,
+   "foto": {
+    "varianten": 6,
+    "mittel": 84.5,
+    "kleinste": 77,
+    "groesste": 90
+   },
+   "scan": {
+    "varianten": 6,
+    "mittel": 53.7,
+    "kleinste": 45,
+    "groesste": 63
+   }
+  },
+  "mit": {
+   "richtig": {
+    "foto_H1400": 95,
+    "foto_H1700": 94,
+    "foto_H2200": 95,
+    "foto_dreh-1": 92,
+    "foto_dreh1": 90,
+    "foto_orig": 85,
+    "scan_H1400": 51,
+    "scan_H1700": 60,
+    "scan_H2200": 90,
+    "scan_dreh-1": 59,
+    "scan_dreh1": 60,
+    "scan_orig": 75
+   },
+   "falsch": 194,
+   "unmarkiert_falsch": 12,
+   "markiert": 644,
+   "passt_schlecht": 0,
+   "foto": {
+    "varianten": 6,
+    "mittel": 91.8,
+    "kleinste": 85,
+    "groesste": 95
+   },
+   "scan": {
+    "varianten": 6,
+    "mittel": 65.8,
+    "kleinste": 51,
+    "groesste": 90
+   }
+  },
+  "besser_gleich_schlechter": [
+   10,
+   1,
+   1
+  ]
+ },
+ "pruefkarte": {
+  "bedeutung": "Durchgespielt mit stets richtiger Antwort, Nachsuche gesammelt wie in der App",
+  "laeufe": [
+   {
+    "blatt": "foto_orig",
+    "mit_bewertung": false,
+    "klicks": 31,
+    "anderer_zug": 7,
+    "am_ende_falsch": 0,
+    "nachsuchen": 8
+   },
+   {
+    "blatt": "foto_orig",
+    "mit_bewertung": true,
+    "klicks": 29,
+    "anderer_zug": 3,
+    "am_ende_falsch": 0,
+    "nachsuchen": 4
+   },
+   {
+    "blatt": "foto_dreh-1",
+    "mit_bewertung": false,
+    "klicks": 39,
+    "anderer_zug": 2,
+    "am_ende_falsch": 0,
+    "nachsuchen": 3
+   },
+   {
+    "blatt": "foto_dreh-1",
+    "mit_bewertung": true,
+    "klicks": 39,
+    "anderer_zug": 1,
+    "am_ende_falsch": 0,
+    "nachsuchen": 2
+   },
+   {
+    "blatt": "scan_orig",
+    "mit_bewertung": false,
+    "klicks": 69,
+    "anderer_zug": 13,
+    "am_ende_falsch": 0,
+    "nachsuchen": 13
+   },
+   {
+    "blatt": "scan_orig",
+    "mit_bewertung": true,
+    "klicks": 67,
+    "anderer_zug": 3,
+    "am_ende_falsch": 0,
+    "nachsuchen": 3
+   },
+   {
+    "blatt": "scan_H2200",
+    "mit_bewertung": false,
+    "klicks": 72,
+    "anderer_zug": 16,
+    "am_ende_falsch": 0,
+    "nachsuchen": 16
+   },
+   {
+    "blatt": "scan_H2200",
+    "mit_bewertung": true,
+    "klicks": 68,
+    "anderer_zug": 2,
+    "am_ende_falsch": 0,
+    "nachsuchen": 2
+   }
+  ]
+ },
+ "pruefung_der_umsetzung": {
+  "gewicht_0_gleich_vorher": [
+   12,
+   12
+  ],
+  "abkuerzung_gleich_vollstaendig": [
+   12,
+   12
+  ]
+ },
+ "erste_suche_s": {
+  "bedingung": "Windows, 16 Kerne, Python 3.14; Median aus 3 abwechselnden Läufen; Auslastung nach dem Lauf 26 %",
+  "foto": {
+   "ohne": 5.8,
+   "mit": 10.3
+  },
+  "scan": {
+   "ohne": 6.1,
+   "mit": 12.9
+  }
+ },
+ "suche_behaelt_mb": {
+  "bedingung": "Zuwachs des belegten Speichers durch eine erste Suche (Windows); die Suche bleibt je Sitzung erhalten",
+  "foto": {
+   "ohne": 82,
+   "mit": 93
+  },
+  "scan": {
+   "ohne": 87,
+   "mit": 98
+  }
+ }
+}
