@@ -236,15 +236,18 @@ def test_bild_hinweis_je_nach_grund():
     import pf_logik as L
 
     def e(**kw):
-        return LS.Entscheidung(0, "Nd7", kw.pop("wahrscheinlichkeit", 1.0), kw.pop("alternativen", []), kw.pop("zellanteil", 1.0), kw.pop("bild_alternativen", []), kw.pop("passung", 0.0))
+        return LS.Entscheidung(0, "Nd7", kw.pop("wahrscheinlichkeit", 1.0), kw.pop("alternativen", []), kw.pop("zellanteil", 1.0), kw.pop("bild_alternativen", []), kw.pop("passung", 0.0),
+                               gesamtanteil=kw.pop("gesamtanteil", 1.0))
 
     schlecht = L.bild_hinweis(e(passung=-6.0, zellanteil=0.3, bild_alternativen=[("Nb6", 0.6)]), "de")
     assert schlecht.startswith("Die Zelle sieht deutlich anders aus, als Sd7 aussehen müsste") and "eher Sb6 (60 %)" in schlecht
-    knapp = L.bild_hinweis(e(zellanteil=0.92, bild_alternativen=[("Nb6", 0.06)]), "de")
-    assert knapp == "Das Bild ist nicht eindeutig: Sd7 (92 %), daneben Sb6 (6 %)." and "nur" not in knapp
-    assert "verteilt sich auf viele andere" in L.bild_hinweis(e(zellanteil=0.9), "en")
+    knapp = L.bild_hinweis(e(zellanteil=0.62, gesamtanteil=0.6, bild_alternativen=[("Nb6", 0.36)]), "de")
+    assert knapp == "Das Bild ist nicht eindeutig: Sd7 (62 %), daneben Sb6 (36 %)." and "nur" not in knapp
+    assert "verteilt sich auf viele andere" in L.bild_hinweis(e(zellanteil=0.6, gesamtanteil=0.5), "en")
     suche = L.bild_hinweis(e(wahrscheinlichkeit=0.7, alternativen=[("Nb6", 0.3)]), "en")
-    assert suche == "Die Suche war sich hier nicht einig: Nd7 (70 %), daneben Nb6 (30 %)."
+    assert suche == "Die Suche ist sich hier nicht ganz sicher: Nd7 (70 %), daneben Nb6 (30 %)."
+    assert L.bild_hinweis(e(wahrscheinlichkeit=0.7, zellanteil=0.5, gesamtanteil=0.9), "en").startswith("Die Suche ist sich"), "mit Plausibilität klar: der Grund ist die Suche"
+    assert "(98 %)" in L.bild_hinweis(e(wahrscheinlichkeit=0.988), "en"), "unter der Schwelle von 99 % darf nicht gerundet „99 %“ stehen"
 
 
 GESTOERT = (1, 2, 3, 4, 20)          # Zeilen, deren Linie je Block nur aus einem Stück besteht (so sahen sie an einem Handyfoto aus): die Stückzahl allein verwirft sie

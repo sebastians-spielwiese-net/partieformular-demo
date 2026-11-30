@@ -255,6 +255,10 @@ def png_bytes(bild) -> bytes:
     return puffer.getvalue()
 
 
+# So stark gestört, dass die Prüfkarte etwas zu fragen hat: Die Markierungsregel ist sparsam, bei weniger Störung liest die Suche alles und markiert nichts.
+MIT_ZWEIFELN = {"unsicher": 0.25, "falsch": 0.25}
+
+
 def app_mit_foto(monkeypatch, wahrheit, unsicher=0.0, falsch=0.0, onnx=True, modell=True):
     import streamlit as st
     st.cache_resource.clear()
@@ -390,9 +394,10 @@ def _kartenzug(at):
 
 
 def test_app_pruefkarte_zeigt_den_ersten_unsicheren_zug_statt_nichts_nachzuarbeiten(monkeypatch):
-    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, **MIT_ZWEIFELN)
     offen = at.session_state["pf_unsicher"]
     assert offen and _kartenzug(at) == min(offen)
+    assert "Solange Markierungen offen sind" in at.session_state["pf_entschluesselt"]
     assert 1 <= len(_pruefknoepfe(at)) <= 4 and _pruefknoepfe(at)[0].label.startswith("✔ ")
     assert not any(s.value == "Nichts nachzuarbeiten." for s in at.success), "solange etwas unsicher ist, ist etwas nachzuarbeiten"
     assert any(s.value == "Unsichere Züge prüfen" for s in at.subheader)
@@ -401,7 +406,7 @@ def test_app_pruefkarte_zeigt_den_ersten_unsicheren_zug_statt_nichts_nachzuarbei
 
 
 def test_app_pruefkarte_bestaetigen_fuehrt_zum_naechsten_und_am_ende_zur_richtigen_partie(monkeypatch):
-    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, **MIT_ZWEIFELN)
     richtig = lambda ply, text: text.rstrip("+#").translate(str.maketrans("SLTD", "NBRQ")) == OPER[ply].rstrip("+#")  # noqa: E731
     gesehen = []
     for _ in range(len(OPER)):
@@ -422,6 +427,8 @@ def test_app_pruefkarte_bestaetigen_fuehrt_zum_naechsten_und_am_ende_zur_richtig
     zuege = [t for zeile in at.session_state["pf_zeilen"] for t in zeile if t]
     assert len(zuege) == len(OPER) and all(richtig(i, t) for i, t in enumerate(zuege))
     assert any(s.value.startswith("Alle markierten Züge sind geprüft.") for s in at.success)
+    meldung = at.session_state["pf_entschluesselt"]
+    assert "auch ohne Markierung kann ein Zug falsch sein" in meldung and "Unsichere Züge prüfen" not in meldung, "nach der letzten Frage gibt es diesen Abschnitt nicht mehr"
 
 
 def test_app_linienformular_mit_perspektive_behaelt_die_ecken_und_laesst_sie_verwerfen(monkeypatch):
@@ -538,7 +545,7 @@ def zaehle_suchen(monkeypatch) -> list:
 
 def test_app_bestaetigen_des_eingetragenen_zugs_sucht_erst_am_ende_neu(monkeypatch):
     laeufe = zaehle_suchen(monkeypatch)
-    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, **MIT_ZWEIFELN)
     offen = len(at.session_state["pf_unsicher"])
     assert offen >= 2 and len(laeufe) == 1
     nach_jedem = []
@@ -559,7 +566,7 @@ def test_app_bestaetigen_des_eingetragenen_zugs_sucht_erst_am_ende_neu(monkeypat
 
 def test_app_ein_anderer_zug_wird_sofort_neu_gesucht(monkeypatch):
     laeufe = zaehle_suchen(monkeypatch)
-    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, **MIT_ZWEIFELN)
     for _ in range(len(OPER)):
         if len(_pruefknoepfe(at)) > 1:
             break
@@ -614,7 +621,7 @@ def test_app_fehler_auf_dem_formular_beheben_und_zuruecknehmen(monkeypatch, art)
 
 
 def test_app_pruefkarte_hat_die_knoepfe_fuer_formularfehler_und_neu_lesen_setzt_zurueck(monkeypatch):
-    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, **MIT_ZWEIFELN)
     ply, v = _kartenzug(at), at.session_state["pf_v"]
     zellen = len(at.session_state["pf_bewerter"].lesung.zellen)
     at.button(key=f"pf_fehlt_{v}_{ply}").click().run()
@@ -637,7 +644,7 @@ def test_app_zeichnet_die_raster_vorschau_nur_bei_geaendertem_raster_neu(monkeyp
     gezeichnet = []
     original = R.vorschau
     monkeypatch.setattr(R, "vorschau", lambda bild, raster: gezeichnet.append(raster) or original(bild, raster))
-    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, unsicher=0.08, falsch=0.04)
+    at = app_mit_foto(monkeypatch, {i: s for i, s in enumerate(OPER)}, **MIT_ZWEIFELN)
     vorher = len(gezeichnet)
     assert vorher >= 1
     _pruefknoepfe(at)[0].click().run()

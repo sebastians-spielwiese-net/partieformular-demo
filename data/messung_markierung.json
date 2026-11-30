@@ -1,0 +1,140 @@
+{
+ "hinweis": "Nur Summenzahlen, alle mit Zugbewertung (Gewicht 0,5). Eigene Blätter: zwei Formulare derselben Partie, je 6 Bildvarianten. Fremde Blätter: 27 HCS-Anfänge, gelesen von einem ohne sie trainierten Vergleichsmodell. Prüfkarte durchgespielt mit stets richtiger Antwort, Nachsuche gesammelt wie in der App.",
+ "datum": "2026-11-30",
+ "regel_frueher": {
+  "zellanteil_unter": 0.95,
+  "oder_suche_unter": 0.8
+ },
+ "regel_neu": {
+  "bild_und_gesamtanteil_unter": 0.7,
+  "oder_suche_unter": 0.99
+ },
+ "wahl_der_schwellen": "Nur an den fremden Blättern: wenigste Markierungen, ohne dass dort vor dem Durcharbeiten mehr falsche Halbzüge unmarkiert bleiben als mit der früheren Regel. Welche Regelfamilie genommen wurde, entschied danach die kleinste Zahl durchgespielter Klicks an den eigenen Blättern (fünf Regeln verglichen).",
+ "starr": {
+  "fremde": {
+   "frueher": {
+    "halbzuege": 591,
+    "falsch": 34,
+    "markiert": 174,
+    "markiert_falsch": 25,
+    "unmarkiert_falsch": 9,
+    "mit_fehlern": 7,
+    "erste_falsche_markiert": 7
+   },
+   "neu": {
+    "halbzuege": 591,
+    "falsch": 34,
+    "markiert": 111,
+    "markiert_falsch": 25,
+    "unmarkiert_falsch": 9,
+    "mit_fehlern": 7,
+    "erste_falsche_markiert": 6
+   }
+  },
+  "eigene": {
+   "frueher": {
+    "halbzuege": 1140,
+    "falsch": 194,
+    "markiert": 644,
+    "markiert_falsch": 182,
+    "unmarkiert_falsch": 12,
+    "mit_fehlern": 10,
+    "erste_falsche_markiert": 10
+   },
+   "neu": {
+    "halbzuege": 1140,
+    "falsch": 194,
+    "markiert": 361,
+    "markiert_falsch": 145,
+    "unmarkiert_falsch": 49,
+    "mit_fehlern": 10,
+    "erste_falsche_markiert": 10
+   }
+  }
+ },
+ "pruefkarte": {
+  "fremde": {
+   "frueher": {
+    "klicks": 184,
+    "anderer_zug": 31,
+    "am_ende_falsch": 0,
+    "nachsuchen": 49,
+    "laeufe": 27,
+    "fehlerfrei": 27
+   },
+   "neu": {
+    "klicks": 128,
+    "anderer_zug": 31,
+    "am_ende_falsch": 0,
+    "nachsuchen": 55,
+    "laeufe": 27,
+    "fehlerfrei": 27
+   }
+  },
+  "eigene": {
+   "frueher": {
+    "klicks": 594,
+    "anderer_zug": 33,
+    "am_ende_falsch": 0,
+    "nachsuchen": 39,
+    "laeufe": 12,
+    "fehlerfrei": 12
+   },
+   "neu": {
+    "klicks": 315,
+    "anderer_zug": 34,
+    "am_ende_falsch": 0,
+    "nachsuchen": 45,
+    "laeufe": 12,
+    "fehlerfrei": 12
+   }
+  }
+ },
+ "reparatur": {
+  "bedeutung": "4 Varianten der eigenen Blätter, Fehler bei Halbzug 21, 41 oder 61 künstlich erzeugt, an der richtigen Stelle per Knopf repariert, dann Prüfkarte",
+  "vergessen": {
+   "frueher": {
+    "klicks": 618,
+    "anderer_zug": 29,
+    "am_ende_falsch": 0,
+    "nachsuchen": 35,
+    "laeufe": 12,
+    "fehlerfrei": 12,
+    "klicks_kleinste": 30,
+    "klicks_groesste": 69
+   },
+   "neu": {
+    "klicks": 330,
+    "anderer_zug": 32,
+    "am_ende_falsch": 0,
+    "nachsuchen": 46,
+    "laeufe": 12,
+    "fehlerfrei": 12,
+    "klicks_kleinste": 15,
+    "klicks_groesste": 42
+   }
+  },
+  "doppelt": {
+   "frueher": {
+    "klicks": 609,
+    "anderer_zug": 27,
+    "am_ende_falsch": 0,
+    "nachsuchen": 33,
+    "laeufe": 12,
+    "fehlerfrei": 12,
+    "klicks_kleinste": 29,
+    "klicks_groesste": 68
+   },
+   "neu": {
+    "klicks": 315,
+    "anderer_zug": 30,
+    "am_ende_falsch": 0,
+    "nachsuchen": 42,
+    "laeufe": 12,
+    "fehlerfrei": 12,
+    "klicks_kleinste": 14,
+    "klicks_groesste": 39
+   }
+  }
+ }
+}

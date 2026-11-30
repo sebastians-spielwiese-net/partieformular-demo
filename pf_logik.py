@@ -140,7 +140,7 @@ def _prozent(x: float) -> str:
 
 
 def bild_hinweis(u: LS.Entscheidung, schreibweise: str = "en") -> str:
-    """Ein Satz zu einer markierten Zelle, passend zum Grund der Markierung: schlechte Passung, Bildanteil unter der Schwelle oder uneinige Suche.
+    """Ein Satz zu einer markierten Zelle, passend zum Grund der Markierung: schlechte Passung, unklares Bild (auch mit Plausibilität) oder uneinige Suche.
     Züge stehen in der Schreibweise des Formulars (`schreibweise`: "de" oder "en")."""
     san = in_schreibweise(u.san, schreibweise)
     if u.frei:
@@ -153,9 +153,9 @@ def bild_hinweis(u: LS.Entscheidung, schreibweise: str = "en") -> str:
         if nach_bild and nach_bild[0][1] > u.zellanteil:
             satz += f"; nach dem Bild allein wäre eher {liste} gemeint"
         return satz + "."
-    if u.zellanteil < LS.SCHWELLE_UNSICHER:
+    if u.zellanteil < LS.SCHWELLE_UNSICHER and u.gesamtanteil < LS.SCHWELLE_UNSICHER:
         if liste:
             return f"Das Bild ist nicht eindeutig: {san} ({_prozent(u.zellanteil)}), daneben {liste}."
         return f"Das Bild ist nicht eindeutig: {san} bekommt {_prozent(u.zellanteil)} unter den legalen Zügen, der Rest verteilt sich auf viele andere."
     alternativen = ", ".join(f"{in_schreibweise(s, schreibweise)} ({_prozent(a)})" for s, a in u.alternativen if a >= 0.02)
-    return f"Die Suche war sich hier nicht einig: {san} ({_prozent(u.wahrscheinlichkeit)})" + (f", daneben {alternativen}" if alternativen else "") + "."
+    return f"Die Suche ist sich hier nicht ganz sicher: {san} ({_prozent(min(u.wahrscheinlichkeit, 0.98))})" + (f", daneben {alternativen}" if alternativen else "") + "."

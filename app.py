@@ -176,9 +176,11 @@ def _meldung(dauer: float | None = None) -> None:
     """Der Satz zum Stand der Suche über der Tabelle; `dauer` nur direkt nach einer Suche."""
     s = st.session_state
     fest = s.get("pf_fest", {})
-    s["pf_entschluesselt"] = (f"Strahlsuche: {s['pf_halbzuege']} Halbzüge eingetragen, {len(s['pf_unsicher'])} davon sind nach dem Bild unsicher (Spalte „Bild“ in der Prüfung)"
+    s["pf_entschluesselt"] = (f"Strahlsuche: {s['pf_halbzuege']} Halbzüge eingetragen, {len(s['pf_unsicher'])} davon sind als unsicher markiert (Spalte „Bild“ in der Prüfung)"
                               + (f"; {len(fest)} Zelle(n) bestätigt" if fest else "") + (f" ({dauer:.0f} s)" if dauer is not None else "")
-                              + ". Das sind Vorschläge: Prüfe sie unten unter „Unsichere Züge prüfen“ oder ändere falsche Zellen in der Tabelle und suche weiter.")
+                              + (". Das sind Vorschläge: Prüfe sie unten unter „Unsichere Züge prüfen“ oder ändere falsche Zellen in der Tabelle und suche weiter. "
+                                 "Solange Markierungen offen sind, können auch nicht markierte Züge falsch sein." if s["pf_unsicher"] else
+                                 ". Das sind Vorschläge, auch ohne Markierung kann ein Zug falsch sein: Vergleiche sie mit Deinem Formular. Falsche Zellen kannst Du in der Tabelle ändern und weiter suchen."))
 
 
 def _korrekturen() -> dict[int, str]:
@@ -321,7 +323,8 @@ def _pruefkarte(offen: dict, zug, bewerter) -> None:
                      help="Vor dieser Zelle wurde ein Zug nicht notiert: Die Zelle gehört erst zum nächsten Halbzug. Die App fügt davor einen Halbzug ein und erschließt ihn aus den Nachbarzellen.")
             b.button("Diese Zelle streichen", key=f"pf_weg_{v}_{ply}", on_click=_formular_aendern, args=("streichen", ply), width="stretch",
                      help="Die Zelle ist doppelt notiert, durchgestrichen oder kein Zug: Die folgenden Zellen rücken um einen Halbzug nach vorn.")
-        st.caption("Geh von oben nach unten vor: Ein falscher Zug zieht oft die folgenden mit. Steht weiter oben ein falscher Zug, der nicht markiert ist, ändere ihn in der Tabelle.")
+        st.caption("**Beantworte die Fragen bis zum Ende.** Nach abweichenden Antworten sucht die App neu, und dabei können sich auch Züge ändern, die nicht markiert waren. Erst danach sind die Markierungen aussagekräftig.")
+        st.caption("Geh von oben nach unten vor: Ein falscher Zug zieht oft die folgenden mit. Steht weiter oben ein falscher Zug, der nicht markiert ist, kannst Du ihn in der Tabelle ändern.")
 
 
 def _entzerrung_verwerfen() -> None:
@@ -540,16 +543,18 @@ else:
     m[3].metric("Regelverstöße", regelverstoesse, help="Kein legaler Zug passt, oder ein Zug steht nach dem Ende der Partie.")
     m[4].metric("nicht prüfbar", z["nicht_pruefbar"], help="Steht hinter einem Regelverstoß: die Stellung ist ab dort unbekannt.")
     if len(m) == 6:
-        m[5].metric("unsicher (Bild)", len(unsicher_bild), help="Das Bild der Zelle sieht den gewählten Zug nicht klar vor den anderen legalen Zügen (Anteil unter 95 %). Die Zuversicht der Suche allein ist zu hoch, deshalb zählt das Bild.")
+        m[5].metric("unsicher", len(unsicher_bild), help="Markiert ist ein Zug, wenn die Suche ihn in weniger als 99 % ihrer Verläufe hat, oder wenn er nach dem Zellbild allein und auch nach Bild und Üblichkeit zusammen unter 70 % liegt. Gedacht für die Prüfkarte: Erst wenn Du sie durchgearbeitet hast, sind die Markierungen aussagekräftig.")
     befunde = P.ergebnis_befunde(p, G.normiere_ergebnis(kopf_roh.get("Result", ""))) + p.befunde
     if unsicher_bild:
         erste = unsicher_bild[min(unsicher_bild)]
         st.info(f"**Von oben nach unten prüfen:** Fehler ziehen spätere Züge mit. Beginne bei {erste.ply // 2 + 1}. {'Weiß' if erste.ply % 2 == 0 else 'Schwarz'}: "
                 f"{L.bild_hinweis(erste, schreibweise)}")
     if p.datenbanktauglich() and unsicher_bild:
-        st.warning(f"Regelkonform, aber {len(unsicher_bild)} Zelle(n) sind nach dem Bild unsicher (Spalte „Bild“). Die Regeln lassen in diesen Stellungen auch andere Züge zu: Prüfe sie gegen das Foto, bevor Du das PGN benutzt.")
+        st.warning(f"Regelkonform, aber {len(unsicher_bild)} Zelle(n) sind als unsicher markiert (Spalte „Bild“). Die Regeln lassen in diesen Stellungen auch andere Züge zu: Prüfe sie gegen das Foto, bevor Du das PGN benutzt. "
+                   "Solange sie offen sind, können auch nicht markierte Züge falsch sein.")
     elif p.datenbanktauglich():
-        st.success(f"Datenbanktauglich: alle {p.halbzuege} Halbzüge sind regelkonform und eindeutig" + (f", die Partie endet mit {'Matt' if p.ende == 'matt' else 'Patt' if p.ende == 'patt' else 'Remis'}." if p.ende else "."))
+        st.success(f"Datenbanktauglich: alle {p.halbzuege} Halbzüge sind regelkonform und eindeutig" + (f", die Partie endet mit {'Matt' if p.ende == 'matt' else 'Patt' if p.ende == 'patt' else 'Remis'}." if p.ende else ".")
+                   + (" Ob jeder Zug richtig gelesen ist, sagt das nicht: Vergleiche das PGN mit Deinem Formular." if st.session_state.get("pf_unsicher") is not None else ""))
     elif regelverstoesse or z["nicht_pruefbar"]:
         st.error("Mindestens ein Zug verstößt gegen die Regeln. Die Prüfung stoppt dort; alles dahinter ist erst nach dem Beheben prüfbar.")
     elif z["unklar"]:
@@ -588,7 +593,7 @@ else:
             a.button("Davor fehlt ein Zug", key=f"pf_stelle_fehlt_{v}", on_click=_formular_aus_auswahl, args=("fehlt", f"pf_stelle_{v}"), disabled=stelle is None, width="stretch")
             b.button("Diese Zelle ist zu viel", key=f"pf_stelle_weg_{v}", on_click=_formular_aus_auswahl, args=("streichen", f"pf_stelle_{v}"), disabled=stelle is None, width="stretch")
 
-    st.toggle("Nur Auffälliges zeigen", key="pf_nur_auffaellig", help="Blendet Zellen aus, die in Ordnung und nach dem Bild sicher sind.")
+    st.toggle("Nur Auffälliges zeigen", key="pf_nur_auffaellig", help="Blendet Zellen aus, die in Ordnung und nicht als unsicher markiert sind.")
     zeilen_tab = []
     frei = {c.ply for c in bewerter.lesung.zellen if c.frei} if bewerter is not None else set()
     for e in p.zuege:
@@ -698,6 +703,8 @@ with st.expander("📖 So arbeitet die App und wo sie an Grenzen kommt"):
 * **Entschlüsseln:** Eine Strahlsuche über die ganze Partie nimmt den wahrscheinlichsten Verlauf, in dem jeder Zug legal ist. Ein falsch gelesener Zug, der die Folgezellen unmöglich macht, verliert gegen den richtigen.
   Ein früher Fehler zieht aber spätere Züge mit. Unter „Unsichere Züge prüfen“ gehst Du die unsicheren Zellen von oben nach unten durch und klickst den richtigen Zug an. Bestätigst Du den eingetragenen Zug, geht es
   sofort weiter; wählst Du einen anderen, sucht die App von dort neu.
+* **Markierungen:** Markiert wird sparsam, passend zur Prüfkarte: wenn sich die Suche nicht fast einig ist, oder wenn der Zug nach dem Bild und auch nach Bild und Üblichkeit unklar ist. Weil die App nach abweichenden Antworten neu sucht,
+  korrigieren sich dabei oft auch unmarkierte Züge. **Wer die Karte nicht durcharbeitet, darf sich auf unmarkierte Züge nicht verlassen.** Auch danach ist Fehlerfreiheit nicht garantiert.
 * **Übliche Züge:** Passen mehrere Züge ähnlich gut zum Bild, bevorzugt die Suche den, den Menschen in so einer Stellung eher spielen. Das hat sie aus Lichess-Partien von Spielern mit 1300 bis 2100 Wertungspunkten gelernt
   (ein kleines Modell, keine Schach-Engine: Es rechnet keine Züge voraus). Ein ungewöhnlicher Zug oder ein grober Fehler hat es deshalb schwerer; ist er undeutlich geschrieben, prüfe ihn.
 * **Fehler auf dem Formular:** Eine einzelne leere Zelle zwischen beschriebenen überbrückt die App und erschließt den Zug aus den Nachbarzellen und aus dem, was üblich ist. Zwei leere Zellen nacheinander gelten als Ende der Partie.

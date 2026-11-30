@@ -96,3 +96,40 @@ def test_jede_hypothese_merkt_sich_ihre_letzten_beiden_zuege_und_die_punkte_stim
             brett = brett.ausfuehren(zuege[i])
         assert punkte == pytest.approx(summe, abs=1e-9)
         assert st.fen() == brett.fen() and letzte == (verlauf[-1], verlauf[-2])
+
+
+@pytest.mark.parametrize("werte,markiert", [
+    # (Anteil in der Suche, Zellanteil, Anteil mit Plausibilitaet, frei)
+    ((1.0, 1.0, 1.0, False), False),
+    ((0.995, 0.5, 0.9, False), False),        # Bild unklar, mit Plausibilitaet klar
+    ((0.995, 0.9, 0.5, False), False),        # Bild klar, Plausibilitaet spricht dagegen
+    ((0.995, 0.69, 0.69, False), True),
+    ((0.995, 0.70, 0.10, False), False),
+    ((0.989, 1.0, 1.0, False), True),         # die Suche ist nicht fast einig
+    ((1.0, 1.0, 1.0, True), False),           # ohne Eintrag, aber nur ein legaler Zug
+    ((1.0, 0.5, 0.99, True), True),           # ohne Eintrag gibt es kein Bild: die Plausibilitaet allein hebt die Markierung nicht auf
+])
+def test_markierungsregel(werte, markiert):
+    suche, zell, gesamt, frei = werte
+    e = L.Entscheidung(0, "e4", suche, [], zell, [], 0.0, frei, gesamt)
+    assert e.unsicher() is markiert
+
+
+@pytest.mark.parametrize("gewicht", [0.0, 0.5])
+def test_gesamtanteil_wird_unabhaengig_nachgerechnet(gewicht):
+    les = L.FormularLesung([zelle(i, rauschen=40 + i) for i in range(8)])
+    d = L.Dekodierer(les, strahl=10, strafdeckel=3.0, gewicht=gewicht)
+    ent = d.lauf()
+    brett, verlauf = B.Stellung.start(), []
+    for e in ent:
+        zuege = brett.legale_zuege()
+        namen = [brett.san(z) for z in zuege]
+        bild = np.array(L.zug_logwahrscheinlichkeiten(les.zellen[e.ply].logp, namen))
+        wert = np.maximum(bild, bild.max() - 3.0)
+        if gewicht:
+            wert = wert + gewicht * np.array(PL.log_wahrscheinlichkeiten(brett, zuege, verlauf[-1] if verlauf else None, verlauf[-2] if len(verlauf) > 1 else None))
+        i = namen.index(e.san)
+        assert e.gesamtanteil == pytest.approx(np.exp(wert[i] - np.logaddexp.reduce(wert)), abs=1e-9)
+        verlauf.append(zuege[i])
+        brett = brett.ausfuehren(zuege[i])
+

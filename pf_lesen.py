@@ -24,7 +24,8 @@ from pf_erkenner import Erkenner
 ZELLEN_JE_SCHRITT = 8         # Halbzüge, die der Erkenner beim Lesen eines Formulars auf einmal bekommt (dazwischen rückt der Fortschrittsbalken vor)
 SCHWELLE_ZEICHEN = 0.6       # Zeichen mit geringerer Sicherheit werden zu „?“
 SCHWELLE_PASSUNG = -3.0       # Passung (log P des Zugs zum Zellbild minus log P des besten Zeichenpfads) darunter: der Zug passt schlecht zur Zelle
-SCHWELLE_UNSICHER = 0.95      # Zug, den das Bild der Zelle allein mit weniger Anteil unter den legalen Zügen sieht, gilt als unsicher (siehe `Entscheidung.unsicher`)
+SCHWELLE_UNSICHER = 0.7      # unsicher ist ein Zug, den das Bild der Zelle allein UND Bild mit Plausibilität zusammen mit weniger Anteil unter den legalen Zügen sehen (`Entscheidung.unsicher`)
+SCHWELLE_SUCHE = 0.99        # unsicher ist auch ein Zug, den weniger als dieser Anteil der Hypothesen am Ende der Suche an dieser Stelle hat
 PLAUSIBEL_GEWICHT = 0.5      # so stark zählt log P(Zug | Stellung) aus `pf_plausibel` neben dem Bildwert; gewählt an Blättern, die das Modell nie sah (data/messung_plausibilitaet.json)
 NACH_LUECKE = 2               # so viele beschriebene Zellen müssen auf eine einzelne leere folgen, damit sie als Lücke in der Partie gilt und nicht als ihr Ende
 
@@ -259,15 +260,22 @@ class Entscheidung:
     bild_alternativen: list = field(default_factory=list)   # [(SAN, Anteil)] die nächsten Züge nach dem Bild dieser Zelle allein
     passung: float = 0.0                               # log P(Zug | Zellbild) minus log P des wahrscheinlichsten Zeichenpfads der Zelle: nahe 0 heißt, der Zug ist genau das, was das Bild zeigt
     frei: bool = False                                 # zu diesem Halbzug gibt es keinen lesbaren Eintrag (`ZellLesung.frei`): der Zug folgt aus den Zellen davor und dahinter und aus der Plausibilität
+    gesamtanteil: float = 1.0                          # wie `zellanteil`, aber Bildwert (mit Deckel) und gewichtete Plausibilität zusammen
 
     def passt_schlecht(self) -> bool:
-        """Der gewählte Zug weicht deutlich von dem ab, was das Bild der Zelle zeigt. An einem eigenen Scan waren 4 von 5 so markierten Halbzügen falsch (mit der Stufe „unsicher“ allein: 29 von 30 falschen, aber auch viele richtige)."""
+        """Der gewählte Zug weicht deutlich von dem ab, was das Bild der Zelle zeigt. An einem eigenen Scan waren 4 von 5 so markierten Halbzügen falsch."""
         return self.passung < SCHWELLE_PASSUNG
 
     def unsicher(self) -> bool:
-        """Zu markieren, wenn das Bild den Zug nicht klar vor allen anderen legalen Zügen sieht. Die Anteile der Hypothesen taugen dafür nicht: Sie sind überzuversichtlich
-        (an einem eigenen Scan hatten nur 11 von 30 falschen Halbzügen einen Anteil unter 90 %; mit den Bildmaßen sind 29 markiert)."""
-        return self.zellanteil < SCHWELLE_UNSICHER or self.wahrscheinlichkeit < 0.8
+        """Zu markieren, wenn sich die Suche nicht fast einig ist (`SCHWELLE_SUCHE`) oder wenn weder das Bild der Zelle allein noch Bild und Plausibilität zusammen den Zug klar sehen
+        (beide unter `SCHWELLE_UNSICHER`). Zu einem Halbzug ohne Eintrag gibt es kein Bild: Dort ist markiert, was nicht der einzige legale Zug ist.
+        Gedacht ist die Markierung für die Prüfkarte, die nach jeder abweichenden Antwort neu sucht: VOR dem Durcharbeiten bleiben mehr falsche Züge unmarkiert als mit der früheren,
+        strengeren Regel; durchgearbeitet braucht sie deutlich weniger Antworten (data/messung_markierung.json)."""
+        if self.wahrscheinlichkeit < SCHWELLE_SUCHE:
+            return True
+        if self.frei:
+            return self.zellanteil < SCHWELLE_UNSICHER
+        return self.zellanteil < SCHWELLE_UNSICHER and self.gesamtanteil < SCHWELLE_UNSICHER
 
 
 def _stellungsschluessel(st: B.Stellung) -> tuple:
@@ -413,7 +421,7 @@ class Dekodierer:
         scores = np.array([h[0] for h in hyp]) / temperatur
         w = np.exp(scores - np.logaddexp.reduce(scores))
         beste = hyp[int(np.argmax(scores))][2]
-        st = B.Stellung.start()
+        st, letzte = B.Stellung.start(), (None, None)
         out = []
         for ply in range(len(beste)):
             summen: dict[str, float] = {}
@@ -430,8 +438,14 @@ class Dekodierer:
             else:
                 nach_bild = []
             passung = float(self.punkte(ply, beste[ply]) - self.zellen[ply].logp.max(axis=1).sum())
-            out.append(Entscheidung(ply, beste[ply], summen.get(beste[ply], 0.0), [(s, p) for s, p in rang if s != beste[ply]][:3], min(1.0, anteil), nach_bild, passung, frei))
-            st = st.ausfuehren(next(z for s, z in zuege if s == beste[ply]))
+            i = next(i for i, (s, _) in enumerate(zuege) if s == beste[ply])
+            gesamt = werte if self.strafdeckel is None else np.maximum(werte, werte.max() - self.strafdeckel)
+            if self.gewicht:
+                gesamt = gesamt + self.gewicht * np.array(self.plausibel(st, letzte, zuege))
+            gesamtanteil = float(np.exp(gesamt[i] - np.logaddexp.reduce(gesamt)))
+            out.append(Entscheidung(ply, beste[ply], summen.get(beste[ply], 0.0), [(s, p) for s, p in rang if s != beste[ply]][:3], min(1.0, anteil), nach_bild, passung, frei, min(1.0, gesamtanteil)))
+            z = zuege[i][1]
+            st, letzte = st.ausfuehren(z), (z, letzte[0])
         return out
 
 

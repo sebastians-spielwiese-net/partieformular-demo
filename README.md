@@ -159,15 +159,31 @@ Gelernt ist es aus 3500 Lichess-Partien vom Oktober 2026 (Lichess-Datenbank, CC0
 | davon ohne Markierung | 23 | 12 |
 | Prüfkarte, 4 Läufe: Klicks / davon „anderer Zug“ | 211 / 38 | 203 / 9 |
 
-Von den 12 Läufen an den eigenen Blättern wurden 10 besser, 1 blieb gleich, 1 wurde schlechter. Alle durchgespielten Läufe der Prüfkarte (stets mit der richtigen Antwort) endeten fehlerfrei, mit Bewertung mit 11 statt 40 Nachsuchen.
+Von den 12 Läufen an den eigenen Blättern wurden 10 besser, 1 blieb gleich, 1 wurde schlechter. Alle durchgespielten Läufe der Prüfkarte (stets mit der richtigen Antwort) endeten fehlerfrei, mit Bewertung mit 11 statt 40 Nachsuchen. Die Zeilen „ohne Markierung“ und „Prüfkarte“ sind noch mit der früheren Markierungsregel gemessen (die jetzige steht unter „Markierung unsicherer Zellen“).
 
 **Grenzen:** Das Gewicht 0,5 wurde an den 27 fremden Blättern gewählt (555 richtig bei 0,25 und 0,75, 550 bei 1,0); der Gewinn dort ist deshalb eher zu hoch geschätzt. Die fremden Blätter sind nur die regelkonformen Anfänge, gelesen von einem Vergleichsmodell, das ohne sie trainiert wurde. Die eigenen Blätter sind zwei Formulare derselben Partie; an anderen Schreibern ist die Bewertung mit dem Modell der App nicht gemessen. Ein ungewöhnlicher Zug oder grober Fehler hat es jetzt schwerer, wenn er undeutlich geschrieben ist.
 
 **Preis:** Die erste Suche dauerte etwa doppelt so lang: beim Foto 10,3 statt 5,8 s, beim Scan 12,9 statt 6,1 s (Windows, 16 Kerne, Median aus 3 abwechselnden Läufen; Auslastung nach dem Lauf 26 %). Je Sitzung behält die Suche rund 11 MB mehr (Foto 93 statt 82 MB, Scan 98 statt 87 MB). Die Suche bewertet nur die Züge von Hypothesen, die noch unter die besten 100 kommen können; an den 12 gespeicherten Lesungen war das Ergebnis in allen Suchschritten dasselbe wie bei vollständiger Bewertung. In der Cloud ist nichts davon gemessen.
 
-**Markierung unsicherer Zellen:** Die Anteile der Hypothesen am Ende der Suche sind überzuversichtlich (siehe Messung) und taugen nicht zum Markieren. Die App nimmt zwei Maße aus dem Bild der Zelle: den **Zellanteil** (Anteil des gewählten Zugs unter allen legalen Zügen der Stellung, wenn nur diese Zelle zählt;
-unter 0,95 heißt „⚠ unsicher“) und die **Passung** (log-Wahrscheinlichkeit des Zugs zum Bild minus die des wahrscheinlichsten Zeichenpfads; unter −3 heißt „✗ passt schlecht“). Die Schwellen sind an einem einzigen Scan gewählt. Die Spalte „Bild“ der Prüfung zeigt die Stufe, der Hinweis die Alternativen mit ihren Anteilen,
-und „Datenbanktauglich“ erscheint nur, wenn keine Zelle als unsicher markiert ist.
+**Markierung unsicherer Zellen:** Markiert ist ein Halbzug, wenn die Suche ihn in weniger als 99 % ihrer Hypothesen hat, **oder** wenn er nach dem Zellbild allein (**Zellanteil**: Anteil unter allen legalen Zügen der Stellung) **und auch** nach Bild und Zugbewertung zusammen unter 70 % liegt.
+Ein Halbzug ohne Eintrag ist markiert, sobald es mehr als einen legalen Zug gibt. Passt der Zug schlecht zum Bild (**Passung**: log-Wahrscheinlichkeit des Zugs minus die des wahrscheinlichsten Zeichenpfads, unter −3), steht bei einem markierten Zug „✗ passt schlecht“, sonst „⚠ unsicher“. „Datenbanktauglich“ erscheint nur, wenn nichts markiert ist.
+Früher reichte ein Zellanteil unter 95 % oder ein Anteil in der Suche unter 80 %. Die neue Regel ist **für die Prüfkarte gemacht** (`data/messung_markierung.json`):
+
+| Messung (beide Regeln mit Zugbewertung) | früher | jetzt |
+|---|---|---|
+| Prüfkarte durchgespielt, eigene Blätter (12 Läufe): Klicks | 594 | 315 |
+| davon „anderer Zug“ | 33 | 34 |
+| Nachsuchen | 39 | 45 |
+| Prüfkarte, 27 fremde Blätter: Klicks | 184 | 128 |
+| nach vergessenem Zug und Reparatur (12 Fälle): Klicks | 618 | 330 |
+| nach doppeltem Zug und Reparatur (12 Fälle): Klicks | 609 | 315 |
+| **vor** dem Durcharbeiten, eigene Blätter: markierte Halbzüge | 644 | 361 |
+| **vor** dem Durcharbeiten: falsche Halbzüge ohne Markierung (von 194 falschen) | 12 | 49 |
+
+In allen durchgespielten Läufen endete die Partie mit beiden Regeln vollständig richtig (12 eigene, 27 fremde, 24 Reparaturfälle). Weil die Suche nach abweichenden Antworten neu rechnet, verschwinden dabei auch unmarkierte Fehler. **Der Preis steht in den letzten zwei Zeilen:** Wer die Karte nicht zu Ende durcharbeitet, bekommt für deutlich mehr falsche Züge keine Warnung; die App sagt das. Dass am Ende nichts falsch bleibt, ist nicht garantiert, und eine falsche Antwort ist nicht nachgestellt.
+
+**Grenzen:** Die Schwellen sind nur an den fremden Blättern gewählt (dort bleiben vorher und jetzt 9 falsche Halbzüge unmarkiert); ihre Zahlen dort sind kein unabhängiger Test. Unter fünf durchgespielten Regeln wurde die mit den wenigsten Klicks an den eigenen Blättern genommen, und diese zeigen nur eine Partie. An den fremden Blättern war der erste falsche Halbzug in 6 von 7 Fällen markiert (früher in 7), an den eigenen in 10 von 10 Läufen mit Fehlern.
+Die Zahlen der folgenden Abschnitte zu Prüfkarte, Reparatur, „Wo anfangen“ und zum eigenen Scan sind mit der früheren Regel gemessen.
 
 **Unsichere Züge prüfen:** Solange Züge markiert sind, zeigt die App den ersten davon von oben: die Stellung davor, das Bild der Zelle und bis zu vier Züge zum Anklicken (der eingetragene zuerst, dann die nächstbesten nach Bild und Suche), dazu eine Liste aller legalen Züge. **Bestätigst Du den eingetragenen Zug, sucht die App nicht neu,** sondern merkt sich die Bestätigung. Gesucht wird erst wieder, wenn Du einen anderen Zug wählst, die Tabelle änderst oder kein markierter Zug mehr offen ist; dann zählen alle gesammelten Bestätigungen. Eine sofortige Suche nach jeder Bestätigung änderte vor diesem Umbau nur in 5 von 171 Fällen an anderen Zügen etwas. Beim Durchspielen derselben vier Varianten war die Rechenzeit der Nachsuchen gesammelt 63 bis 85 % kürzer (je ein Lauf auf einem mitbenutzten Rechner). Auch ohne Suche baut Streamlit die Seite bei jedem Klick neu auf; die Raster-Vorschau wird dabei nur noch neu gezeichnet, wenn sich Foto oder Raster ändern. Durchgespielt mit der richtigen Antwort bei jedem Klick (`data/messung_eigenes_foto.json`) war die Partie am Ende jedes Mal vollständig richtig:
 

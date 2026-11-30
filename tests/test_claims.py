@@ -336,6 +336,29 @@ def test_messung_plausibilitaet_steht_in_der_readme():
     assert m["pruefung_der_umsetzung"] == {"gewicht_0_gleich_vorher": [12, 12], "abkuerzung_gleich_vollstaendig": [12, 12]} and "an 12 gespeicherten Lesungen" in README
 
 
+def test_messung_markierung_steht_in_der_readme_und_passt_zur_regel():
+    """Die README-Zahlen zur Markierungsregel kommen aus data/messung_markierung.json, und gemessen wurden die Schwellen, die die App benutzt."""
+    import pf_lesen
+    m = json.loads((WURZEL / "data" / "messung_markierung.json").read_text(encoding="utf-8"))
+    neu = m["regel_neu"]
+    assert (pf_lesen.SCHWELLE_UNSICHER, pf_lesen.SCHWELLE_SUCHE) == (neu["bild_und_gesamtanteil_unter"], neu["oder_suche_unter"])
+    assert f"weniger als {round(100 * neu['oder_suche_unter'])} % ihrer Hypothesen" in README and f"zusammen unter {round(100 * neu['bild_und_gesamtanteil_unter'])} % liegt" in README
+    s, k, r = m["starr"], m["pruefkarte"], m["reparatur"]
+    zeile = lambda name, a, b: f"| {name} | {a} | {b} |"  # noqa: E731
+    for name, quelle, feld in (("Prüfkarte durchgespielt, eigene Blätter (12 Läufe): Klicks", k["eigene"], "klicks"), ("davon „anderer Zug“", k["eigene"], "anderer_zug"), ("Nachsuchen", k["eigene"], "nachsuchen"),
+                               ("Prüfkarte, 27 fremde Blätter: Klicks", k["fremde"], "klicks"), ("nach vergessenem Zug und Reparatur (12 Fälle): Klicks", r["vergessen"], "klicks"),
+                               ("nach doppeltem Zug und Reparatur (12 Fälle): Klicks", r["doppelt"], "klicks"), ("**vor** dem Durcharbeiten, eigene Blätter: markierte Halbzüge", s["eigene"], "markiert")):
+        assert zeile(name, quelle["frueher"][feld], quelle["neu"][feld]) in README, name
+    e = s["eigene"]
+    assert zeile(f"**vor** dem Durcharbeiten: falsche Halbzüge ohne Markierung (von {e['neu']['falsch']} falschen)", e["frueher"]["unmarkiert_falsch"], e["neu"]["unmarkiert_falsch"]) in README
+    alle = [x[regel] for x in (k["eigene"], k["fremde"], r["vergessen"], r["doppelt"]) for regel in ("frueher", "neu")]
+    assert all(x["am_ende_falsch"] == 0 and x["fehlerfrei"] == x["laeufe"] for x in alle), "„in allen durchgespielten Läufen vollständig richtig“"
+    assert [k["eigene"]["neu"]["laeufe"], k["fremde"]["neu"]["laeufe"], r["vergessen"]["neu"]["laeufe"] + r["doppelt"]["neu"]["laeufe"]] == [12, 27, 24] and "(12 eigene, 27 fremde, 24 Reparaturfälle)" in README
+    f = s["fremde"]
+    assert f["frueher"]["unmarkiert_falsch"] == f["neu"]["unmarkiert_falsch"] and f"dort bleiben vorher und jetzt {f['neu']['unmarkiert_falsch']} falsche Halbzüge unmarkiert" in README
+    assert f"in {f['neu']['erste_falsche_markiert']} von {f['neu']['mit_fehlern']} Fällen markiert (früher in {f['frueher']['erste_falsche_markiert']}), an den eigenen in {e['neu']['erste_falsche_markiert']} von {e['neu']['mit_fehlern']} Läufen mit Fehlern" in README
+
+
 def test_messung_speicher_steht_in_der_readme_und_passt_zur_stapelgroesse():
     """Die README-Zahlen zum Speicher kommen aus data/messung_speicher.json, und gemessen wurde die Stapelgröße, die die App benutzt."""
     import pf_erkenner
