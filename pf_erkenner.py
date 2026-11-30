@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
 import numpy as np
@@ -100,11 +101,55 @@ def verschieben(x: np.ndarray, dx: int, faktor: float) -> np.ndarray:
     return bild[None, None].astype(np.float32)
 
 
+_grenzen_protokolliert = False
+
+
+def _lies(datei: Path) -> str | None:
+    try:
+        return datei.read_text().strip()
+    except OSError:
+        return None
+
+
+def rechengrenzen(cgroup: Path = Path("/sys/fs/cgroup")) -> dict:
+    """Was dem Prozess an Rechenkernen und Speicher zusteht. `cpu_grenze` (in Kernen) und `speicher_grenze_mb` kommen aus den Linux-Kontrollgruppen (v2, sonst v1):
+    eine Zahl, "keine" oder None, wenn nichts lesbar ist (etwa unter Windows). Ein Container kann mehr Kerne melden, als er nutzen darf."""
+    cpu = speicher = None
+    zeile = _lies(cgroup / "cpu.max")                                      # v2: "<Anteil> <Zeitraum>" oder "max <Zeitraum>"
+    if zeile is None:
+        anteil, zeitraum = _lies(cgroup / "cpu" / "cpu.cfs_quota_us"), _lies(cgroup / "cpu" / "cpu.cfs_period_us")
+        zeile = f"{'max' if anteil == '-1' else anteil} {zeitraum}" if anteil and zeitraum else None
+    grenze = _lies(cgroup / "memory.max") or _lies(cgroup / "memory" / "memory.limit_in_bytes")
+    try:
+        if zeile:
+            anteil, zeitraum = zeile.split()
+            cpu = "keine" if anteil == "max" else round(int(anteil) / int(zeitraum), 2)
+        if grenze:
+            speicher = "keine" if grenze == "max" or int(grenze) >= 1 << 60 else round(int(grenze) / 2**20)
+    except (ValueError, ZeroDivisionError):
+        pass                                                               # unbekanntes Format: lieber „nicht lesbar“ als ein Fehler beim Laden des Modells
+    zugeteilt = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+    return {"kerne_gemeldet": os.cpu_count(), "kerne_zugeteilt": zugeteilt, "cpu_grenze": cpu, "speicher_grenze_mb": speicher}
+
+
+def grenzen_zeile(g: dict, version: str) -> str:
+    wert = lambda x, einheit="": "nicht lesbar" if x is None else "keine" if x == "keine" else f"{x}{einheit}"  # noqa: E731
+    return (f"Rechengrenzen: Kerne gemeldet {wert(g['kerne_gemeldet'])}, dem Prozess zugeteilt {wert(g['kerne_zugeteilt'])}, CPU-Grenze {wert(g['cpu_grenze'], ' Kerne')}, "
+            f"Speichergrenze {wert(g['speicher_grenze_mb'], ' MB')}; onnxruntime {version}, Threadzahl: Voreinstellung")
+
+
 class OnnxErkenner(Erkenner):
     """`tta=True` liest jede Zelle fünfmal (verschoben und gestreckt) und mittelt die Wahrscheinlichkeiten: gemessen etwas besser, aber fünfmal so langsam."""
 
     def __init__(self, pfad: Path = MODELL_DATEI, tta: bool = False):
         import onnxruntime as ort
+        global _grenzen_protokolliert
+        if not _grenzen_protokolliert:                                     # einmal je Prozess ins Serverprotokoll (keine Nutzerdaten)
+            _grenzen_protokolliert = True
+            try:
+                print(grenzen_zeile(rechengrenzen(), getattr(ort, "__version__", "unbekannt")), flush=True)
+            except Exception as fehler:                                    # eine Protokollzeile darf das Laden des Modells nie verhindern
+                print(f"Rechengrenzen: nicht ermittelt ({type(fehler).__name__})", flush=True)
         self.sitzung = ort.InferenceSession(str(pfad), providers=["CPUExecutionProvider"])
         self.eingabe = self.sitzung.get_inputs()[0].name
         self.tta = tta

@@ -106,6 +106,8 @@ Ein Formular, bei dem die Nummern fehlen oder verdeckt sind (auch durch eine zu 
 
 **Tempo ohne Verlust:** Das Modell bekommt mehrere Bilder auf einmal (`pf_erkenner.STAPEL`, zuerst bis zu 60, jetzt 30; siehe „Speicher“), und die Suche bewertet alle Züge eines Halbzugs in einem gemeinsamen CTC-Durchlauf (`pf_ctc.logwahrscheinlichkeiten`). Auf beiden Blättern unten waren Verteilungen, Entscheidungen und Nachsuche vor und nach diesem Umbau bitgleich. In 4 abwechselnden Messungen (zwei Blätter, je zweimal) war die erste Suche 49 bis 67 % kürzer. Die Lesezeit schwankte dabei wegen anderer Rechnungen auf demselben Rechner zu stark für eine Angabe; das Modell allein brauchte in einer Einzelmessung mit Stapeln rund 30 % weniger Zeit. In der Cloud ist nichts davon gemessen.
 
+Beim ersten Laden des Modells schreibt die App eine Zeile ins Serverprotokoll: gemeldete und zugeteilte Rechenkerne, CPU- und Speichergrenze der Linux-Kontrollgruppe, Version von onnxruntime (`pf_erkenner.rechengrenzen`; keine Nutzerdaten). Sie dient dazu, Messungen zu Tempo und Speicher auf den Server zu beziehen.
+
 **Speicher** (`data/messung_speicher.json`, nur Summenzahlen): Mit 30 statt 60 Bildern je Durchlauf ist die Speicherspitze beim Lesen des Handyfotos unten (101 beschriebene Zellen) etwa halb so groß. Spitzenspeicher des ganzen Prozesses in MB, je der größere Wert aus zwei Läufen:
 
 | Fall | Windows: 60 → 30 | Linux: 60 → 30 |
