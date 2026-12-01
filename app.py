@@ -29,6 +29,7 @@ import pf_pgn as G
 import pf_pruefung as P
 import pf_raster as R
 import pf_schwaerzen as SW
+import pf_zwei as ZW
 
 modul_frisch.aktualisieren(__file__)      # zweiter Aufruf: Stand der eben erst geladenen Hilfsmodule merken
 
@@ -78,22 +79,25 @@ if "pf_v" not in st.session_state:
 
 RASTER_STANDARD = {"pf_r_drehung": 0.0, "pf_r_links": 0, "pf_r_oben": 0, "pf_r_rechts": 100, "pf_r_unten": 100, "pf_r_zeilen": 30, "pf_r_bloecke": 2,
                    "pf_r_nr": 10, "pf_r_weiss": 45, "pf_r_schwarz": 45, "pf_r_einrasten": True, "pf_r_ecken": None, "pf_r_vorlage": None}
+ZWEITES = "pf_r2_"             # dieselben Regler für das zweite Formular; ohne Zusatz („pf_r_“) gehören sie zum ersten
 for _k, _v in RASTER_STANDARD.items():
     st.session_state.setdefault(_k, _v)
+    st.session_state.setdefault(_k.replace("pf_r_", ZWEITES), _v)
 
 
-def _bild_laden(foto) -> Image.Image:
+def _bild_laden(foto, ziel: str = "pf_bild") -> Image.Image:
     """Dekodiert das Foto einmal je Upload und hält es nur in dieser Sitzung (session_state). Kein sitzungsübergreifender Cache: `st.cache_data` würde das Bild
     für andere Sitzungen im Arbeitsspeicher des Servers behalten."""
     s = st.session_state
-    if s.get("pf_bild_id") != foto.file_id:
-        s["pf_bild"] = R.verkleinern(R.vorbereiten(Image.open(io.BytesIO(foto.getvalue()))))
-        s["pf_bild_id"] = foto.file_id
-    return s["pf_bild"]
+    if s.get(f"{ziel}_id") != foto.file_id:
+        s[ziel] = R.verkleinern(R.vorbereiten(Image.open(io.BytesIO(foto.getvalue()))))
+        s[f"{ziel}_id"] = foto.file_id
+    return s[ziel]
 
 
 def _bild_vergessen() -> None:
-    for k in ("pf_bild", "pf_bild_id", "pf_auto_id", "pf_bewerter", "pf_entschluesselt", "pf_dekodierer", "pf_fest", "pf_unsicher", "pf_auto_zeilen", "pf_formular_verlauf", "pf_formular_meldung", "pf_vorschau", "pf_vorschau_schluessel"):
+    for k in ("pf_bild", "pf_bild_id", "pf_auto_id", "pf_bewerter", "pf_entschluesselt", "pf_dekodierer", "pf_fest", "pf_unsicher", "pf_auto_zeilen", "pf_formular_verlauf", "pf_formular_meldung", "pf_vorschau", "pf_vorschau_schluessel",
+              "pf_lesung1", "pf_lesung2", "pf_zweit_id", "pf_zweit_meldung", "pf_zwei_aktiv", "pf_bild2", "pf_bild2_id", "pf_vorschau2", "pf_vorschau2_schluessel"):
         st.session_state.pop(k, None)
 
 
@@ -108,39 +112,39 @@ def _erkenner(tta: bool = False) -> ER.Erkenner:
     return _erkenner_zur_klasse(id(ER.OnnxErkenner), tta)
 
 
-def _raster() -> R.Raster:
+def _raster(p: str = "pf_r_") -> R.Raster:
     s = st.session_state
-    vorlage = s.get("pf_r_vorlage")                    # gedruckte Lage eines Linienformulars (pf_vorlage); gilt nur, solange Zeilen und Blöcke so eingestellt sind
-    if vorlage is not None and vorlage["zeilen"] == int(s["pf_r_zeilen"]) and vorlage["bloecke"] == int(s["pf_r_bloecke"]) and s.get("pf_r_ecken") is None:
-        return R.Raster(drehung=0.0 if vorlage["ecken"] is not None else s["pf_r_drehung"], ecken=vorlage["ecken"], zeilen=vorlage["zeilen"], bloecke=vorlage["bloecke"], einrasten=False, spaltenlage=vorlage["spaltenlage"],
+    vorlage = s.get(f"{p}vorlage")                    # gedruckte Lage eines Linienformulars (pf_vorlage); gilt nur, solange Zeilen und Blöcke so eingestellt sind
+    if vorlage is not None and vorlage["zeilen"] == int(s[f"{p}zeilen"]) and vorlage["bloecke"] == int(s[f"{p}bloecke"]) and s.get(f"{p}ecken") is None:
+        return R.Raster(drehung=0.0 if vorlage["ecken"] is not None else s[f"{p}drehung"], ecken=vorlage["ecken"], zeilen=vorlage["zeilen"], bloecke=vorlage["bloecke"], einrasten=False, spaltenlage=vorlage["spaltenlage"],
                         zeilenlinien=vorlage["zeilenlinien"], bereinigen=vorlage["bereinigen"])
-    return R.Raster(s["pf_r_links"] / 100, s["pf_r_oben"] / 100, s["pf_r_rechts"] / 100, s["pf_r_unten"] / 100, s["pf_r_drehung"], int(s["pf_r_zeilen"]),
-                    int(s["pf_r_bloecke"]), (s["pf_r_nr"], s["pf_r_weiss"], s["pf_r_schwarz"]), bool(s["pf_r_einrasten"]), s.get("pf_r_ecken"))
+    return R.Raster(s[f"{p}links"] / 100, s[f"{p}oben"] / 100, s[f"{p}rechts"] / 100, s[f"{p}unten"] / 100, s[f"{p}drehung"], int(s[f"{p}zeilen"]),
+                    int(s[f"{p}bloecke"]), (s[f"{p}nr"], s[f"{p}weiss"], s[f"{p}schwarz"]), bool(s[f"{p}einrasten"]), s.get(f"{p}ecken"))
 
 
-def _vorschau(bild: Image.Image, raster: R.Raster) -> Image.Image:
+def _vorschau(bild: Image.Image, raster: R.Raster, ziel: str = "pf_vorschau", bild_id: str = "pf_bild_id") -> Image.Image:
     """Die Raster-Vorschau nur neu zeichnen, wenn sich Foto oder Raster ändern: Streamlit baut bei jedem Klick die ganze Seite neu auf, auch den zugeklappten Bereich."""
     s = st.session_state
-    schluessel = (s.get("pf_bild_id"), repr(raster))
-    if s.get("pf_vorschau_schluessel") != schluessel:
-        s["pf_vorschau"], s["pf_vorschau_schluessel"] = R.vorschau(bild, raster), schluessel
-    return s["pf_vorschau"]
+    schluessel = (s.get(bild_id), repr(raster))
+    if s.get(f"{ziel}_schluessel") != schluessel:
+        s[ziel], s[f"{ziel}_schluessel"] = R.vorschau(bild, raster), schluessel
+    return s[ziel]
 
 
-def _raster_automatisch(bild: Image.Image) -> None:
+def _raster_automatisch(bild: Image.Image, p: str = "pf_r_") -> None:
     """Als Callback oder vor den Reglern: Raster samt Perspektive aus den gedruckten Linien bestimmen und in die Regler eintragen."""
     s = st.session_state
-    raster, hinweise = R.raster_finden(bild, int(s["pf_r_zeilen"]))
-    s["pf_r_hinweise"] = hinweise
-    s["pf_r_ecken"] = None
-    s["pf_r_vorlage"] = None
+    raster, hinweise = R.raster_finden(bild, int(s[f"{p}zeilen"]))
+    s[f"{p}hinweise"] = hinweise
+    s[f"{p}ecken"] = None
+    s[f"{p}vorlage"] = None
     if raster.spaltenlage is not None:                 # Linienformular: Lage und Drehung aus den gedruckten Zeilenlinien
-        s["pf_r_vorlage"] = {"ecken": raster.ecken, "zeilen": raster.zeilen, "bloecke": raster.bloecke, "spaltenlage": raster.spaltenlage, "zeilenlinien": raster.zeilenlinien, "bereinigen": raster.bereinigen}
-        s["pf_r_zeilen"], s["pf_r_bloecke"], s["pf_r_drehung"] = raster.zeilen, raster.bloecke, raster.drehung
+        s[f"{p}vorlage"] = {"ecken": raster.ecken, "zeilen": raster.zeilen, "bloecke": raster.bloecke, "spaltenlage": raster.spaltenlage, "zeilenlinien": raster.zeilenlinien, "bereinigen": raster.bereinigen}
+        s[f"{p}zeilen"], s[f"{p}bloecke"], s[f"{p}drehung"] = raster.zeilen, raster.bloecke, raster.drehung
     elif raster.ecken is not None:                    # Tabellenformular: entzerrt aus den vier Ecken
-        s["pf_r_ecken"] = raster.ecken
-        s["pf_r_zeilen"], s["pf_r_bloecke"] = raster.zeilen, raster.bloecke
-        s["pf_r_nr"], s["pf_r_weiss"], s["pf_r_schwarz"] = (max(1, round(100 * x)) for x in raster.spalten)
+        s[f"{p}ecken"] = raster.ecken
+        s[f"{p}zeilen"], s[f"{p}bloecke"] = raster.zeilen, raster.bloecke
+        s[f"{p}nr"], s[f"{p}weiss"], s[f"{p}schwarz"] = (max(1, round(100 * x)) for x in raster.spalten)
 
 
 def _entschluesseln(neu: bool = True) -> None:
@@ -150,12 +154,30 @@ def _entschluesseln(neu: bool = True) -> None:
     bewerter = s.get("pf_bewerter")
     if bewerter is None:
         return
-    if neu or s.get("pf_dekodierer") is None:
-        s["pf_dekodierer"], s["pf_fest"] = LS.Dekodierer(bewerter.lesung), {}
+    frisch = neu or s.get("pf_dekodierer") is None
+    if frisch:
+        s["pf_zwei_aktiv"] = s.get("pf_lesung2") is not None
+        if s["pf_zwei_aktiv"]:
+            s["pf_dekodierer"] = ZW.ZweiDekodierer(s["pf_lesung1"], s["pf_lesung2"])
+        else:
+            s["pf_dekodierer"] = LS.Dekodierer(s.get("pf_lesung1") or bewerter.lesung)
+        s["pf_fest"] = {}
         s["pf_formular_verlauf"], s["pf_formular_meldung"] = [], ""
     d, fest = s["pf_dekodierer"], s["pf_fest"]
     start = time.time()
     entscheidungen = d.lauf(fest)
+    if frisch and s["pf_zwei_aktiv"]:
+        if not entscheidungen or d.passt_nicht(entscheidungen):                # anderes Formular oder unlesbar: die gemeinsame Suche gilt nicht
+            werte = [a for a in d.uebereinstimmung(entscheidungen) if a is not None] if entscheidungen else []
+            s["pf_zweit_meldung"] = ("**Die beiden Bilder passen nicht zu einer gemeinsamen Partie**"
+                                     + (f" (auf einem Blatt sieht der gemeinsame Zug nur in {pct(min(werte), 0)} der Zellen auch am ehesten so aus)" if werte else "")
+                                     + ". Vielleicht zeigt das zweite eine andere Partie oder ist kaum lesbar. **Verwendet wird nur das erste Bild.** Ist das zweite das richtige, nimm es als erstes.")
+            s["pf_zwei_aktiv"] = False
+            s["pf_dekodierer"] = d = LS.Dekodierer(s["pf_lesung1"])
+            s["pf_bewerter"] = LS.Bewerter(s["pf_lesung1"])
+            entscheidungen = d.lauf(fest)
+        else:
+            s["pf_zweit_meldung"] = ""
     if d.gescheitert is not None:
         s["pf_entschluesselt"] = (f"Die bestätigte Zelle im Zug {d.gescheitert // 2 + 1} passt zu keiner regelkonformen Partie mit den Zellen davor. "
                                   "Prüfe sie, oder korrigiere eine frühere Zelle und suche noch einmal.")
@@ -163,6 +185,8 @@ def _entschluesseln(neu: bool = True) -> None:
     if not entscheidungen:
         s["pf_entschluesselt"] = "Es gab keine lesbaren Zellen zum Entschlüsseln."
         return
+    if s.get("pf_zwei_aktiv"):
+        s["pf_bewerter"] = ZW.BewerterZwei(d.ausgerichtet())                    # Zellen je Halbzug der gefundenen Partie; die Zuordnung kann sich bei jeder Suche ändern
     zellen = ["" if i >= len(entscheidungen) else L.in_schreibweise(entscheidungen[i].san, "de") for i in range(2 * ((len(entscheidungen) + 1) // 2))]
     zeilen = [[zellen[i], zellen[i + 1]] for i in range(0, len(zellen), 2)]
     _zeilen_setzen(zeilen)
@@ -176,7 +200,8 @@ def _meldung(dauer: float | None = None) -> None:
     """Der Satz zum Stand der Suche über der Tabelle; `dauer` nur direkt nach einer Suche."""
     s = st.session_state
     fest = s.get("pf_fest", {})
-    s["pf_entschluesselt"] = (f"Strahlsuche: {s['pf_halbzuege']} Halbzüge eingetragen, {len(s['pf_unsicher'])} davon sind als unsicher markiert (Spalte „Bild“ in der Prüfung)"
+    anfang = "Strahlsuche über beide Formulare" if s.get("pf_zwei_aktiv") else "Strahlsuche"
+    s["pf_entschluesselt"] = (f"{anfang}: {s['pf_halbzuege']} Halbzüge eingetragen, {len(s['pf_unsicher'])} davon sind als unsicher markiert (Spalte „Bild“ in der Prüfung)"
                               + (f"; {len(fest)} Zelle(n) bestätigt" if fest else "") + (f" ({dauer:.0f} s)" if dauer is not None else "")
                               + (". Das sind Vorschläge: Prüfe sie unten unter „Unsichere Züge prüfen“ oder ändere falsche Zellen in der Tabelle und suche weiter. "
                                  "Solange Markierungen offen sind, können auch nicht markierte Züge falsch sein." if s["pf_unsicher"] else
@@ -298,8 +323,10 @@ def _pruefkarte(offen: dict, zug, bewerter) -> None:
     with st.container(border=True):
         rest = "noch 1 unsicherer Zug" if len(offen) == 1 else f"noch {len(offen)} unsichere Züge"
         st.markdown(f"**⚠ {zug.beschriftung}: {'Welcher Zug wurde hier gespielt?' if u.frei else 'Welcher Zug steht hier?'}** · {rest}")
+        zwei = bool(st.session_state.get("pf_zwei_aktiv"))
         if u.frei:
-            st.caption("Zu diesem Zug gibt es keinen lesbaren Eintrag. Der Vorschlag folgt aus den Zellen davor und dahinter und daraus, welche Züge in so einer Stellung üblich sind.")
+            st.caption(("Zu diesem Zug hat keines der Blätter einen lesbaren Eintrag." if zwei else "Zu diesem Zug gibt es keinen lesbaren Eintrag.")
+                       + " Der Vorschlag folgt aus den Zellen davor und dahinter und daraus, welche Züge in so einer Stellung üblich sind.")
         brett, steuer = st.columns([2, 3])
         with brett:
             zuege = [legal[s] for s in kandidaten]
@@ -307,16 +334,24 @@ def _pruefkarte(offen: dict, zug, bewerter) -> None:
                                      label=f"Stellung vor {zug.beschriftung}", flip=zug.vor.am_zug == "b"), unsafe_allow_html=True)
             st.caption(f"Stellung vor dem Zug, {B.SEITENNAMEN[zug.vor.am_zug]} ist am Zug. Pfeil: der eingetragene Zug, Ringe: die Zielfelder der Knöpfe.")
         with steuer:
-            if bewerter is not None and bewerter.png(ply):
+            if zwei:
+                for spalte, (nr, png) in zip(st.columns(2), st.session_state["pf_dekodierer"].bilder(ply)):
+                    with spalte:
+                        if png:
+                            st.image(png, caption=f"Blatt {nr + 1}")
+                        else:
+                            st.caption(f"Blatt {nr + 1}: keine Zelle zu diesem Zug")
+            elif bewerter is not None and bewerter.png(ply):
                 st.image(bewerter.png(ply), caption="Diese Zelle sieht leer aus" if u.frei else "So sieht die Zelle im Foto aus")
             for spalte, (i, san) in zip(st.columns(len(kandidaten)), enumerate(kandidaten)):
                 spalte.button(f"{'✔ ' if i == 0 else ''}{formular_san(san)}", key=f"pf_u_{v}_{ply}_{i}", type="primary" if i == 0 else "secondary", width="stretch",
-                              on_click=_bestaetigen, args=(ply, formular_san(san), san == u.san), help=f"Nach dem Bild dieser Zelle {pct(anteile[san], 0)}." if san in anteile else "Ein Vorschlag aus der Suche.")
+                              on_click=_bestaetigen, args=(ply, formular_san(san), san == u.san),
+                              help=f"{'Nach den Bildern beider Zellen' if zwei else 'Nach dem Bild dieser Zelle'} {pct(anteile[san], 0)}." if san in anteile else "Ein Vorschlag aus der Suche.")
             st.caption("Der erste Knopf (✔) ist der eingetragene Zug: Stimmt er, klick ihn an, dann kommt sofort der nächste. Wählst Du einen anderen Zug, sucht die App von dort neu. "
                        "Sind alle geprüft, rechnet sie Deine Bestätigungen gemeinsam ein; dabei können einzelne Züge neu markiert werden.")
             st.selectbox("Keiner davon? Anderen Zug wählen", sorted((formular_san(s) for s in legal), key=lambda s: (s[0].isupper() is False, s)), index=None,
                          placeholder=f"{len(legal)} legale Züge", key=f"pf_us_{v}_{ply}", on_change=_bestaetigen_aus_liste, args=(ply, f"pf_us_{v}_{ply}", formular_san(u.san)))
-        if bewerter is not None and ply < len(bewerter.lesung.zellen):
+        if not zwei and bewerter is not None and ply < len(bewerter.lesung.zellen):
             st.markdown("Passt ab hier nichts mehr zum Foto? Dann ist auf dem Formular oft ein Zug vergessen oder doppelt notiert:")
             a, b = st.columns(2)
             a.button("Hier fehlt ein Zug", key=f"pf_fehlt_{v}_{ply}", on_click=_formular_aendern, args=("fehlt", ply), width="stretch",
@@ -327,18 +362,72 @@ def _pruefkarte(offen: dict, zug, bewerter) -> None:
         st.caption("Geh von oben nach unten vor: Ein falscher Zug zieht oft die folgenden mit. Steht weiter oben ein falscher Zug, der nicht markiert ist, kannst Du ihn in der Tabelle ändern.")
 
 
-def _entzerrung_verwerfen() -> None:
-    st.session_state["pf_r_ecken"] = None
-    st.session_state["pf_r_vorlage"] = None
+def _entzerrung_verwerfen(p: str = "pf_r_") -> None:
+    st.session_state[f"{p}ecken"] = None
+    st.session_state[f"{p}vorlage"] = None
 
 
-def _gerade_richten(bild: Image.Image) -> None:
-    st.session_state["pf_r_drehung"] = R.schaetze_drehung(bild)
+def _gerade_richten(bild: Image.Image, p: str = "pf_r_") -> None:
+    st.session_state[f"{p}drehung"] = R.schaetze_drehung(bild)
 
 
-def _raster_zuruecksetzen() -> None:
+def _raster_zuruecksetzen(p: str = "pf_r_") -> None:
     for k, v in RASTER_STANDARD.items():
-        st.session_state[k] = v
+        st.session_state[k.replace("pf_r_", p)] = v
+
+
+def _zweites_lesen(foto, raster_suchen: bool = True) -> None:
+    """Das zweite Formular lesen und mit dem ersten zusammen neu suchen. Das Raster wird wie beim ersten gesucht; seine Regler stehen unter „Erweitert“.
+    `raster_suchen=False`: mit dem dort eingestellten Raster neu lesen."""
+    s = st.session_state
+    with st.status("Lese das zweite Formular …", expanded=True) as status:
+        bild = _bild_laden(foto, "pf_bild2")
+        if raster_suchen:
+            status.write("Suche das Raster …")
+            s[f"{ZWEITES}zeilen"] = RASTER_STANDARD["pf_r_zeilen"]
+            _raster_automatisch(bild, ZWEITES)
+        raster = _raster(ZWEITES)
+        s["pf_zweit_id"] = foto.file_id
+        try:
+            raster.pruefe()
+        except ValueError:
+            s["pf_zweit_meldung"] = "**Der Ausschnitt für das zweite Formular ist ungültig:** Links muss kleiner sein als Rechts, Oben kleiner als Unten."
+            status.update(label="Der Ausschnitt für das zweite Formular ist ungültig.", state="error")
+            return
+        status.write("Lese die Zellen …")
+        balken = st.progress(0.0)
+        lesung = LS.lese_formular(bild, raster, _erkenner(tta=True), fortschritt=lambda i, n: balken.progress(i / n, text=f"Zelle {i} von {n}"))
+        balken.empty()
+        if not lesung.zellen:
+            s["pf_zweit_meldung"] = ("**Im zweiten Bild wurde keine Schrift gefunden.** Verwendet wird nur das erste. Stelle sein Raster unter „Erweitert“ ein, "
+                                     "oder fotografiere das Blatt gerade und vollständig, mit den gedruckten Zeilenlinien.")
+            status.update(label="Im zweiten Formular wurde keine Schrift gefunden.", state="error")
+            if s.pop("pf_lesung2", None) is not None:
+                _nur_erstes()
+            return
+        s["pf_lesung2"] = lesung
+        status.write("Suche die wahrscheinlichste Partie, die zu beiden Formularen passt …")
+        _entschluesseln()
+        status.update(label=f"Zweites Formular: {lesung.beschrieben()} Zellen gelesen.", state="complete", expanded=False)
+
+
+def _nur_erstes() -> None:
+    """Zurück zur Suche mit dem ersten Formular allein (ohne es neu zu lesen)."""
+    s = st.session_state
+    if s.get("pf_lesung1") is not None:
+        _zeilen_setzen(s["pf_lesung1"].zeilen())
+        s["pf_bewerter"] = LS.Bewerter(s["pf_lesung1"])
+        _entschluesseln()
+
+
+def _zweites_entfernen() -> None:
+    s = st.session_state
+    hatte = s.pop("pf_lesung2", None) is not None
+    for k in ("pf_zweit_id", "pf_bild2", "pf_bild2_id", "pf_vorschau2", "pf_vorschau2_schluessel"):
+        s.pop(k, None)
+    s["pf_zweit_meldung"] = ""
+    if hatte:
+        _nur_erstes()
 
 
 def _automatisch(foto, raster_suchen: bool = True) -> None:
@@ -375,7 +464,7 @@ def _automatisch(foto, raster_suchen: bool = True) -> None:
             s["pf_auto_id"] = foto.file_id
             return
         _zeilen_setzen(lesung.zeilen())
-        s["pf_bewerter"] = LS.Bewerter(lesung)
+        s["pf_bewerter"], s["pf_lesung1"] = LS.Bewerter(lesung), lesung
         s["pf_lese_info"] = f"{lesung.beschrieben()} beschriebene Zellen gelesen."
         status.write("Suche die wahrscheinlichste regelkonforme Partie …")
         _entschluesseln()
@@ -383,8 +472,8 @@ def _automatisch(foto, raster_suchen: bool = True) -> None:
     s["pf_auto_id"] = foto.file_id
 
 
-def _neu_lesen() -> None:
-    st.session_state["pf_neu_lesen"] = True
+def _neu_lesen(flagge: str = "pf_neu_lesen") -> None:
+    st.session_state[flagge] = True
 
 
 def pct(x: float, nd: int = 1) -> str:
@@ -395,7 +484,7 @@ def pct(x: float, nd: int = 1) -> str:
 st.title("📷 Partieformular → PGN")
 st.markdown(
     """
-Foto oder Scan Deines **Turnier-Partieformulars** hochladen, mehr nicht: Die App **findet das Raster selbst**, **liest die Zellen** mit einem kleinen Handschrift-Modell und sucht dazu die
+Foto oder Scan Deines **Turnier-Partieformulars** hochladen, mehr nicht (wer auch das Formular des Gegners hat, kann es dazunehmen): Die App **findet das Raster selbst**, **liest die Zellen** mit einem kleinen Handschrift-Modell und sucht dazu die
 **wahrscheinlichste Partie, in der jeder Zug nach den Schachregeln erlaubt ist**. Dann **prüft** sie jeden Zug, **zeigt unklare Stellen** und macht ein **PGN** für die Datenbank (Lichess, Scid, ChessBase).
 Handschrift ist schwer: Auf Blättern, die das Modell nie sah, liest es oft weniger als jeden zweiten Zug richtig. Was die App nicht sicher weiß, bleibt Deine Entscheidung (Abschnitt „Nacharbeit“).
 """
@@ -403,7 +492,7 @@ Handschrift ist schwer: Auf Blättern, die das Modell nie sah, liest es oft weni
 
 # ------------------------------------------------------------------------------------------------- 1 Foto
 st.header("1 · Foto")
-zustimmung = st.checkbox("Ich bestätige: Ich schwärze die Namen auf dem Foto, oder die Spieler sind mit dem Hochladen einverstanden.", key="pf_foto_ok",
+zustimmung = st.checkbox("Ich bestätige: Ich schwärze die Namen auf den Fotos, oder die Spieler sind mit dem Hochladen einverstanden.", key="pf_foto_ok",
                          help="Ohne diese Bestätigung gibt es keine Foto-Auswahl.")
 foto = None
 if zustimmung:
@@ -418,6 +507,20 @@ if foto is not None and (st.session_state.get("pf_auto_id") != foto.file_id or s
     _automatisch(foto, raster_suchen=st.session_state.get("pf_auto_id") != foto.file_id)
 elif foto is None:
     st.info("Bestätige oben, wähle ein Foto oder einen Scan Deines Partieformulars und schwärze die Namen. Danach läuft alles von selbst.")
+
+foto2 = None
+if foto is not None and st.session_state.get("pf_auto_id") == foto.file_id:
+    if st.toggle("Zweites Formular derselben Partie dazunehmen (optional)", key="pf_zweites",
+                 help="Meist schreiben beide Spieler mit. Was auf einem Blatt unleserlich ist, steht oft auf dem anderen. Beide Bilder müssen dieselbe Partie zeigen. Fehlt auf einem Blatt ein Zug oder steht einer doppelt, sucht die App den Versatz selbst."):
+        st.markdown("**Zweites Formular.** Auch dieses Foto wird nur in Deinem Browser gelesen; schwärze die Namen, bevor Du auf „Übernehmen“ klickst. Es braucht dieselbe Art Bild wie das erste: gerade, vollständig, mit Zeilenlinien.")
+        foto2 = SW.foto_schwaerzen(key="pf_foto2")
+    neu2 = st.session_state.pop("pf_neu_lesen2", False)
+    if foto2 is not None and st.session_state.get("pf_lesung1") is not None and (st.session_state.get("pf_zweit_id") != foto2.file_id or neu2):
+        _zweites_lesen(foto2, raster_suchen=st.session_state.get("pf_zweit_id") != foto2.file_id)
+    elif foto2 is None and st.session_state.get("pf_zweit_id") is not None:
+        _zweites_entfernen()
+    if st.session_state.get("pf_zweit_meldung"):
+        st.warning(st.session_state["pf_zweit_meldung"])
 
 with st.expander("Kopfdaten für das PGN (optional)"):
     c1, c2, c3 = st.columns(3)
@@ -459,58 +562,77 @@ with st.expander("Gelesene Züge als Tabelle (zum Korrigieren)", expanded=foto i
     if rechts is not None:
         with rechts:
             st.image(foto.getvalue(), caption="Dein Formular, wie es bei der App angekommen ist (zum Vergrößern auf das Bild klicken)", width="stretch")
+            if foto2 is not None:
+                st.image(foto2.getvalue(), caption="Das zweite Formular, wie es bei der App angekommen ist", width="stretch")
 if st.session_state.get("pf_entschluesselt") and foto is not None:
     st.info(st.session_state["pf_entschluesselt"])
+    if st.session_state.get("pf_zwei_aktiv"):
+        fehler = ZW.beschreibe(st.session_state["pf_dekodierer"].aenderungen)
+        if fehler:
+            st.warning("**Die Zeilen der beiden Blätter laufen nicht gleich.** Die Suche nimmt an:\n\n" + "\n".join(f"* {f}" for f in fehler)
+                       + "\n\nDie Stelle ist ungefähr. Prüfe die Züge dort besonders gegen beide Formulare.")
+
+def _raster_bereich(foto, p: str, ziel: str, vorschau_ziel: str, flagge: str) -> None:
+    """Regler, Vorschau und „neu lesen“ für ein Formular. `p`: Präfix seiner Regler."""
+    s = st.session_state
+    bild = _bild_laden(foto, ziel)
+    st.caption("Die App sucht das Zeilenraster aus den gedruckten Linien und entzerrt dabei schiefe Aufnahmen. Prüfe in der Vorschau, dass die farbigen Felder auf den Zellen liegen "
+               "(Blau ist Weiß, Rot ist Schwarz) und dass die erste Zeile Zug 1 ist.")
+    vorlage = s.get(f"{p}vorlage")
+    entzerrt = s.get(f"{p}ecken") is not None or (vorlage is not None and vorlage["ecken"] is not None)
+    for hinweis in s.get(f"{p}hinweise", []):
+        st.caption(f"ℹ️ {hinweis}")
+    regler, vorschau = st.columns([2, 3])
+    with regler:
+        st.button("Raster automatisch finden", key=f"{p}k_auto", on_click=_raster_automatisch, args=(bild, p), type="primary" if not entzerrt else "secondary",
+                  help="Bei Formularen ohne senkrechte Linien zählt die App die Zeilen an den gedruckten Zugnummern. Sonst sucht sie die Tabellenlinien (Zeilen je Block wie eingestellt), "
+                       "entzerrt die Perspektive und bestimmt Blöcke und Spaltenbreiten.")
+        if entzerrt:
+            st.success("Raster gefunden und entzerrt.")
+            st.button("Entzerrung verwerfen, von Hand einstellen", key=f"{p}k_verwerfen", on_click=_entzerrung_verwerfen, args=(p,))
+        elif vorlage is not None:
+            st.success("Raster aus den Zeilenlinien gefunden.")
+        else:
+            st.warning("Kein Raster gefunden oder verworfen: Stelle Ausschnitt und Drehung von Hand ein.")
+        st.slider("Drehung (Grad)", -10.0, 10.0, step=0.25, key=f"{p}drehung", disabled=entzerrt, help="Dreht eine schiefe Aufnahme gerade (nur ohne Entzerrung).")
+        st.button("Automatisch geraderichten", key=f"{p}k_gerade", on_click=_gerade_richten, args=(bild, p), disabled=entzerrt, help="Sucht den Winkel, bei dem die gedruckten Zeilenlinien waagerecht liegen.")
+        a, b = st.columns(2)
+        a.slider("Links (%)", 0, 90, key=f"{p}links", disabled=entzerrt)
+        b.slider("Rechts (%)", 10, 100, key=f"{p}rechts", disabled=entzerrt)
+        a.slider("Oben (%)", 0, 90, key=f"{p}oben", disabled=entzerrt)
+        b.slider("Unten (%)", 10, 100, key=f"{p}unten", disabled=entzerrt)
+        a.number_input("Zeilen je Block", 1, 60, key=f"{p}zeilen")
+        b.selectbox("Blöcke nebeneinander", [1, 2, 3], key=f"{p}bloecke", help="Viele Formulare haben zwei Blöcke: Zug 1 bis 30 und 31 bis 60.")
+        st.markdown("**Spaltenbreite im Block** (Nummer, Weiß, Schwarz)")
+        a, b, c = st.columns(3)
+        a.number_input("Nr.", 1, 90, key=f"{p}nr")
+        b.number_input("Weiß", 1, 90, key=f"{p}weiss")
+        c.number_input("Schwarz", 1, 90, key=f"{p}schwarz")
+        st.checkbox("Zeilen auf die gedruckten Linien einrasten", key=f"{p}einrasten", help="Verschiebt die Zeilengrenzen auf die Linien, die im Bild zu finden sind.")
+        st.button("Raster zurücksetzen", key=f"{p}k_zurueck", on_click=_raster_zuruecksetzen, args=(p,))
+    raster = _raster(p)
+    try:
+        raster.pruefe()
+        with vorschau:
+            st.image(_vorschau(bild, raster, vorschau_ziel, f"{ziel}_id"), caption="Raster auf dem Formular", width="stretch")
+    except ValueError:
+        raster = None
+        vorschau.warning("Der Ausschnitt ist ungültig: Links muss kleiner sein als Rechts, Oben kleiner als Unten.")
+    st.button("Mit diesem Raster neu lesen", key=f"{p}k_neu", on_click=_neu_lesen, args=(flagge,), type="primary", help="Liest alle Zellen mit dem eingestellten Raster noch einmal und sucht die Partie neu. "
+              "Eigene Änderungen in der Tabelle gehen dabei verloren.", disabled=raster is None)
+
 
 with st.expander("Erweitert: Raster von Hand einstellen und neu lesen"):
     if foto is None:
         st.caption("Erst ein Foto übernehmen.")
+    elif foto2 is None:
+        _raster_bereich(foto, "pf_r_", "pf_bild", "pf_vorschau", "pf_neu_lesen")
     else:
-        bild = _bild_laden(foto)
-        st.caption("Die App sucht das Zeilenraster aus den gedruckten Linien und entzerrt dabei schiefe Aufnahmen. Prüfe in der Vorschau, dass die farbigen Felder auf den Zellen liegen "
-                   "(Blau ist Weiß, Rot ist Schwarz) und dass die erste Zeile Zug 1 ist.")
-        vorlage = st.session_state.get("pf_r_vorlage")
-        entzerrt = st.session_state.get("pf_r_ecken") is not None or (vorlage is not None and vorlage["ecken"] is not None)
-        for hinweis in st.session_state.get("pf_r_hinweise", []):
-            st.caption(f"ℹ️ {hinweis}")
-        regler, vorschau = st.columns([2, 3])
-        with regler:
-            st.button("Raster automatisch finden", on_click=_raster_automatisch, args=(bild,), type="primary" if not entzerrt else "secondary",
-                      help="Bei Formularen ohne senkrechte Linien zählt die App die Zeilen an den gedruckten Zugnummern. Sonst sucht sie die Tabellenlinien (Zeilen je Block wie eingestellt), "
-                           "entzerrt die Perspektive und bestimmt Blöcke und Spaltenbreiten.")
-            if entzerrt:
-                st.success("Raster gefunden und entzerrt.")
-                st.button("Entzerrung verwerfen, von Hand einstellen", on_click=_entzerrung_verwerfen)
-            elif st.session_state.get("pf_r_vorlage") is not None:
-                st.success("Raster aus den Zeilenlinien gefunden.")
-            else:
-                st.warning("Kein Raster gefunden oder verworfen: Stelle Ausschnitt und Drehung von Hand ein.")
-            st.slider("Drehung (Grad)", -10.0, 10.0, step=0.25, key="pf_r_drehung", disabled=entzerrt, help="Dreht eine schiefe Aufnahme gerade (nur ohne Entzerrung).")
-            st.button("Automatisch geraderichten", on_click=_gerade_richten, args=(bild,), disabled=entzerrt, help="Sucht den Winkel, bei dem die gedruckten Zeilenlinien waagerecht liegen.")
-            a, b = st.columns(2)
-            a.slider("Links (%)", 0, 90, key="pf_r_links", disabled=entzerrt)
-            b.slider("Rechts (%)", 10, 100, key="pf_r_rechts", disabled=entzerrt)
-            a.slider("Oben (%)", 0, 90, key="pf_r_oben", disabled=entzerrt)
-            b.slider("Unten (%)", 10, 100, key="pf_r_unten", disabled=entzerrt)
-            a.number_input("Zeilen je Block", 1, 60, key="pf_r_zeilen")
-            b.selectbox("Blöcke nebeneinander", [1, 2, 3], key="pf_r_bloecke", help="Viele Formulare haben zwei Blöcke: Zug 1 bis 30 und 31 bis 60.")
-            st.markdown("**Spaltenbreite im Block** (Nummer, Weiß, Schwarz)")
-            a, b, c = st.columns(3)
-            a.number_input("Nr.", 1, 90, key="pf_r_nr")
-            b.number_input("Weiß", 1, 90, key="pf_r_weiss")
-            c.number_input("Schwarz", 1, 90, key="pf_r_schwarz")
-            st.checkbox("Zeilen auf die gedruckten Linien einrasten", key="pf_r_einrasten", help="Verschiebt die Zeilengrenzen auf die Linien, die im Bild zu finden sind.")
-            st.button("Raster zurücksetzen", on_click=_raster_zuruecksetzen)
-        raster = _raster()
-        try:
-            raster.pruefe()
-            with vorschau:
-                st.image(_vorschau(bild, raster), caption="Raster auf dem Formular", width="stretch")
-        except ValueError:
-            raster = None
-            vorschau.warning("Der Ausschnitt ist ungültig: Links muss kleiner sein als Rechts, Oben kleiner als Unten.")
-        st.button("Mit diesem Raster neu lesen", on_click=_neu_lesen, type="primary", help="Liest alle Zellen mit dem eingestellten Raster noch einmal und sucht die Partie neu. "
-                  "Eigene Änderungen in der Tabelle gehen dabei verloren.", disabled=raster is None)
+        reiter_eins, reiter_zwei = st.tabs(["Erstes Formular", "Zweites Formular"])
+        with reiter_eins:
+            _raster_bereich(foto, "pf_r_", "pf_bild", "pf_vorschau", "pf_neu_lesen")
+        with reiter_zwei:
+            _raster_bereich(foto2, ZWEITES, "pf_bild2", "pf_vorschau2", "pf_neu_lesen2")
 
 zeilen = st.session_state["pf_zeilen"]
 buchstaben = st.session_state.get("pf_buchstaben", "auto")
@@ -577,7 +699,7 @@ else:
     elif st.session_state.get("pf_fest") and not probleme:
         st.success("Alle markierten Züge sind geprüft. Auch ein nicht markierter Zug kann falsch sein: Vergleiche das PGN mit Deinem Formular.")
 
-    if bewerter is not None and st.session_state.get("pf_dekodierer") is not None and bewerter.lesung.zellen:
+    if bewerter is not None and st.session_state.get("pf_dekodierer") is not None and bewerter.lesung.zellen and not st.session_state.get("pf_zwei_aktiv"):
         with st.expander("Ein Zug fehlt oder steht doppelt auf dem Formular (beliebige Stelle)"):
             st.caption("Wähle die erste Stelle, an der die Zellen nicht mehr zur Partie passen.")
             v = st.session_state["pf_v"]
@@ -707,6 +829,8 @@ with st.expander("📖 So arbeitet die App und wo sie an Grenzen kommt"):
   korrigieren sich dabei oft auch unmarkierte Züge. **Wer die Karte nicht durcharbeitet, darf sich auf unmarkierte Züge nicht verlassen.** Auch danach ist Fehlerfreiheit nicht garantiert.
 * **Übliche Züge:** Passen mehrere Züge ähnlich gut zum Bild, bevorzugt die Suche den, den Menschen in so einer Stellung eher spielen. Das hat sie aus Lichess-Partien von Spielern mit 1300 bis 2100 Wertungspunkten gelernt
   (ein kleines Modell, keine Schach-Engine: Es rechnet keine Züge voraus). Ein ungewöhnlicher Zug oder ein grober Fehler hat es deshalb schwerer; ist er undeutlich geschrieben, prüfe ihn.
+* **Zwei Formulare (optional):** Mit dem zweiten Blatt derselben Partie zählen je Halbzug beide Zellbilder. Weil die Zeilen gegeneinander rutschen, wenn auf einem Blatt ein Zug fehlt oder doppelt steht, darf die Suche solche Fehler
+  gegen einen Punktabzug annehmen und nennt sie dann. Passen die Bilder nicht zu einer gemeinsamen Partie, verwendet die App nur das erste. Wie viel das zweite Blatt bringt, ist vor allem **an einer einzigen Partie** gemessen.
 * **Fehler auf dem Formular:** Eine einzelne leere Zelle zwischen beschriebenen überbrückt die App und erschließt den Zug aus den Nachbarzellen und aus dem, was üblich ist. Zwei leere Zellen nacheinander gelten als Ende der Partie.
   Ist ein Zug vergessen oder doppelt notiert, passt dahinter fast nichts mehr: Das sagst Du der App mit „Hier fehlt ein Zug“ oder „Diese Zelle streichen“. Von selbst erkennt sie es nicht.
 * **Prüfen:** Jeder Zug wird gegen die Schachregeln geprüft (eigener Zuggenerator, gegen python-chess getestet). Mehrere mögliche Züge, ein unleserliches Zeichen oder ein Regelverstoß erscheinen unter „Nacharbeit“ mit Vorschlägen.

@@ -337,6 +337,10 @@ class Dekodierer:
             self._zuege[k] = [(st.san(z), z) for z in st.legale_zuege()]
         return self._zuege[k]
 
+    def zu_ende(self, st: B.Stellung) -> bool:
+        """Matt, Patt oder zu wenig Material: wie `st.ende() is not None`, aber mit den je Stellung gemerkten Zügen statt neu gerechneter."""
+        return not self.zuege(st) or st.zu_wenig_material()
+
     def plausibel(self, st: B.Stellung, letzte: tuple, zuege: list) -> tuple:
         """log P(Zug | Stellung) aus `pf_plausibel` für jeden Eintrag von `zuege` (= `self.zuege(st)`), in dieser Reihenfolge; `letzte` = (letzter Zug, Zug davor).
         Als Schlüssel dient die Zugliste selbst: Es gibt je Stellung genau eine, und sie bleibt in `_zuege` erhalten. So wird die Stellung nicht ein zweites Mal gespeichert."""
@@ -357,7 +361,7 @@ class Dekodierer:
             self.vorrechnen(ply, [st for _, st, _, _ in hyp])
         offen = []                                          # (Obergrenze, Index der Hypothese, [(Nummer des Zugs, Zug, SAN, Punkte ohne Plausibilität)])
         for h, (score, st, _, _) in enumerate(hyp):
-            if st.ende() in ("matt", "patt", "material"):   # die Partie ist zu Ende: eine weitere Zelle muss leer aussehen, sonst kostet sie die Hypothese Punkte
+            if self.zu_ende(st):                            # die Partie ist zu Ende: eine weitere Zelle muss leer aussehen, sonst kostet sie die Hypothese Punkte
                 if ply not in self._leer:
                     self._leer[ply] = C.logwahrscheinlichkeit(self.zellen[ply].logp, [])
                 leer = self._leer[ply]

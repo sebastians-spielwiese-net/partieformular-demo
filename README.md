@@ -16,6 +16,7 @@ Lauffähig mit: `streamlit run app.py`
   Dazu eine Meldung zu jedem Fund, eine Tabelle mit Farben und, bei jeder Problemstelle, das Brett vor dem Zug mit den Kandidaten als Pfeilen.
 * **Markieren und weitersuchen:** Unsichere Zellen stehen mit „⚠ unsicher“ oder „✗ passt schlecht“ in der Prüfung, ein Hinweis nennt die erste Zelle zum Prüfen. Korrigierte Zellen gelten als bestätigt, die Suche läuft ab dort neu.
 * **Unsichere Züge prüfen:** Die App zeigt einen markierten Zug nach dem anderen mit Stellung, Zellbild und Zügen zum Anklicken. Bestätigst Du den eingetragenen Zug, geht es ohne neue Suche weiter (Abschnitt „Foto lesen“).
+* **Zwei Formulare (optional):** Wer auch das Blatt des Gegners hat, kann es dazunehmen; die App liest beide zusammen und gleicht fehlende oder doppelte Zeilen selbst aus.
 * **Fehler auf dem Formular:** Eine einzelne leere Zelle überbrückt die App. Einen vergessenen oder doppelt notierten Zug meldest Du mit einem Knopf; jede solche Änderung lässt sich zurücknehmen.
 * **Nacharbeit:** Vorschläge übernehmen (der Zug wird in der Schreibweise des Formulars in die Zelle geschrieben, auf einem deutschen Formular also mit S, L, T, D), die Zelle selbst ändern, einen legalen Zug aus der Liste wählen, bei einem Zug nach dem Ende die Zellen leeren.
   Die gelesenen Züge stehen in einer Tabelle, die Du direkt ändern kannst; die Prüfung läuft sofort neu.
@@ -332,12 +333,57 @@ Das Raster ist der empfindlichste Teil: Mit der alten Voreinstellung lag nur etw
 
 * Offen: Nachtraining an echten deutschen Ligabögen und an Deiner Handschrift; Raster für Formulare ganz ohne gedruckte Zeilenlinien (dort bleibt die Einstellung von Hand).
 
+## Zwei Formulare derselben Partie (optional)
+
+Meist schreiben beide Spieler mit. Mit dem Schalter „Zweites Formular derselben Partie dazunehmen“ liest die App ein zweites Foto und entschlüsselt beide gemeinsam (`pf_zwei.py`); ohne den Schalter bleibt alles wie mit einem Foto. Je Halbzug zählen die Bildwerte beider Zellen.
+Fehlt auf einem Blatt ein Zug oder steht einer doppelt, rutschen die Zeilen gegeneinander. Deshalb führt jede Hypothese je Blatt einen Versatz und darf annehmen, dass dort ein Zug fehlt, eine Zelle zu viel ist oder beiden derselbe Zug fehlt.
+Jede solche Annahme kostet 12 Punkte (Logwahrscheinlichkeit), höchstens 4 je Partie und ein Versatz von höchstens 2 je Blatt; die App nennt die angenommenen Stellen. Zusätzlich zu den 100 besten Zugfolgen bleiben je Versatzlage 3 erhalten, damit eine teure Annahme nicht ausscheidet, bevor die folgenden Zellen sie bestätigen
+(an simulierten Lesungen mit beidseitig fehlendem Zug 15 statt 14 von 15 Fällen richtig). Die Länge der Partie bestimmt die Suche selbst; ein Blatt, das früher endet, kostet nichts.
+
+**Gemessen an einer einzigen Partie** (`data/messung_zwei.json`; 95 Halbzüge, Handyfoto und Scan; Fehler künstlich erzeugt, beim „doppelten“ Zug dieselbe Zelle zweimal):
+
+| Fall | Fälle | richtig von 95 | ohne Versatzsuche | Klicks in der Prüfkarte |
+|---|---|---|---|---|
+| fehlerfrei | 6 | 94 bis 95 | 94 bis 95 | 4 bis 9 |
+| ein Fehler | 12 | 94 | 29 bis 94 | 6 |
+| zwei Fehler auf demselben Blatt | 6 | 94 bis 95 | 29 bis 73 | 6 |
+| je ein Fehler pro Blatt | 6 | 94 | 33 bis 51 | 6 |
+| derselbe Zug fehlt auf beiden | 3 | 94 | 21 bis 60 | 7 bis 8 |
+| ein Blatt endet 4 oder 10 Halbzüge früher | 4 | 94 | 95 | 6 |
+| 3 Zellen zu viel am Ende | 2 | 94 | 95 | 6 |
+
+In allen 39 Fällen stimmte die Länge, kein falscher Halbzug blieb ohne Markierung, und die durchgespielte Prüfkarte (stets mit der richtigen Antwort) endete fehlerfrei. Mit einem Blatt brauchte sie 14 bis 20 (Foto) und 35 bis 39 Klicks (Scan).
+**Falsches zweites Bild:** Passt auf einem Blatt der gemeinsame Zug in weniger als 65 % der Zellen auch nach dem Bild dieses Blatts am besten, verwirft die App das zweite Bild und sagt es. In 48 von 48 Versuchen mit fremden Formularen griff das (höchster Wert 61 %), bei keinem der 39 echten Fälle (kleinster Wert 77 %).
+Ohne diese Prüfung hätte ein fremdes Blatt das Ergebnis des richtigen von 60 bis 95 auf 0 bis 81 richtige Halbzüge verändert.
+
+**Unabhängige Paare** (zwei Schreiber, aus dem öffentlichen HCS-Datensatz; an fast gleicher Abschrift erkannt, prüfbar ist nur der regelkonforme gemeinsame Anfang):
+
+* **16 Paare, wie die App gelesen** (Raster und Modell der App; 1 weiteres ohne brauchbares Raster). **Das Modell hat diese Blätter im Training gesehen, die Trefferzahlen sind zu günstig.** Gemeinsam waren 464 von 464 Halbzügen richtig, so viele wie mit dem je Paar besseren Blatt allein (erstes Blatt 425, zweites 450). Man muss also nicht wissen, welches Blatt besser lesbar ist. Kein falscher Halbzug blieb ohne Markierung; mit Abzug 8 oder 16 waren es ebenfalls 464 und 464 richtige.
+* **Gemeldete Versätze:** In 2 Paaren meldete die Suche im prüfbaren Teil einen Versatz. Beide sind an den Abschriften bestätigt: Einmal hat ein Schreiber zwei Züge nicht notiert (sein Blatt allein 39 von 52 richtig, gemeinsam 52), einmal las das Raster zwei Zeilen über der Partie mit (das Blatt allein 0 von 26, gemeinsam 26).
+* **Falsches zweites Bild:** Keines der echten Paare wurde verworfen, aber der Spielraum ist knapp: Der kleinste Wert war 67 % (das Paar mit dem verrutschten Raster), die Grenze liegt bei 65 %. Alle 16 von 16 absichtlich falsch gepaarten Läufen wurden verworfen (höchster Wert 57 %).
+* **3 Paare, die ein Vergleichsmodell nie sah:** 35 von 36 Halbzügen richtig, mit dem besseren Blatt allein 36. **Hier brachte das zweite Blatt nichts:** Die prüfbaren Teile sind kurz und schon mit einem Blatt fast oder ganz fehlerfrei. Keines wurde verworfen.
+
+**Grenzen:** Der Abzug 12, die Reserve und die 65 % wurden an der eigenen Partie beurteilt, an der auch die große Wirkung gezeigt wird; die unabhängigen Paare sprechen nicht gegen sie, messen die Wirkung bei schwer lesbaren fremden Formularen aber nicht. Ein Abzug von 4 oder 8 nahm bei fehlerfreien Blättern Fehler an, die es nicht gab; mit 16 blieben bei beidseitig fehlendem Zug nur 39 Halbzüge richtig. Nicht geprüft sind vertauschte Züge, echte Doppelnotationen und die Cloud. Das Raster beider Formulare lässt sich unter „Erweitert“ in je einem Reiter von Hand einstellen.
+
+**Tempo der Suche:** Die Suche wurde beschleunigt, ohne Ergebnisse zu ändern (Schachzug-Erzeugung mit Abkürzungen, Zugbewertung ohne unnötiges Nachschlagen, gemerkte Zwischenwerte). Sekunden, Median aus 5 abwechselnden Runden auf einem nebenher belegten Rechner (Windows, 16 Kerne):
+
+| | vorher | jetzt |
+|---|---|---|
+| erste Suche, ein Blatt (Foto) | 7,2 | 5,2 |
+| erste Suche, ein Blatt (Scan) | 9,3 | 6,6 |
+| erste Suche, zwei Blätter | 16,8 | 10,1 |
+| Nachsuche ab Halbzug 21, ein Blatt (Foto) | 1,4 | 0,5 |
+| Nachsuche ab Halbzug 21, zwei Blätter | 5,2 | 1,2 |
+
+In 79 Suchen an den gespeicherten Lesungen kamen dieselben Züge heraus; mit einem Blatt (24 Suchen) auch bitgleiche Zahlen, mit zwei Blättern Abweichungen unter 10⁻¹² (andere Reihenfolge beim Addieren). Die beschleunigten Schachregeln stimmen in 54177 Stellungen mit 885274 Zügen samt Schreibweise mit python-chess überein.
+Die Suche behält je Sitzung rund 97 MB mit einem und 140 MB mit zwei Blättern. Das Lesen der Zellen (das Handschrift-Modell) ist davon nicht betroffen und verdoppelt sich mit dem zweiten Blatt. Die Angaben zur Suchzeit im Abschnitt „Wie üblich ist der Zug?“ stammen von vor dieser Beschleunigung.
+
 ## Bewusst nicht enthalten
 
 * **Verlässlich Handschrift lesen.** „Foto lesen“ ist ein Gerüst mit einem kleinen Modell: Auf Blättern fremder Schreiber liest es etwa 6 von 10 Zellen ganz richtig, und echte deutsche Ligabögen hat es nie gesehen (deutsche Buchstaben kennt es aus eingesetzten Handschrift-Buchstaben und Schriften). An einem eigenen Ligaformular in Bleistift-Schreibschrift setzt die Strahlsuche 65 von 95 Halbzügen richtig (siehe oben), in anderen Bildvarianten desselben Blatts weniger (gemessen ohne die Zugbewertung, siehe „Wie üblich ist der Zug?“); auf anderen Formularen ist es nicht gemessen. Das Raster findet die App nur bei gedruckten Zeilenlinien.
 * **Varianten, Kommentare, Uhrzeiten** des Formulars. Text mit Klammern wird gelesen, die Klammern gehen verloren (mit Hinweis).
 * **Andere Ausgangsstellungen:** nur die normale Grundstellung, kein Schach960, keine Partie ab FEN.
-* **Fehlende oder doppelte Züge selbst erkennen.** Die Stelle muss der Mensch finden und mit einem Knopf melden.
+* **Fehlende oder doppelte Züge bei EINEM Formular selbst erkennen.** Die Stelle muss der Mensch finden und mit einem Knopf melden (mit zwei Formularen sucht die App sie selbst).
 * **Mehrere Fehler auf einmal.** Die Auflösung der Unklarheiten ist für eine einzelne Störung gemessen. Gibt es mehrere, stehen die Kandidaten trotzdem da, aber die Fortsetzung kann sich an einer zweiten Störung totlaufen; ein Regelverstoß stoppt die Prüfung, bis er behoben ist.
 * **Remis auf Antrag** (dreifache Wiederholung, 50 Züge) wird nur beim Abgleich mit dem Ergebnis erwähnt.
 * **PGN in ChessBase und Scid geöffnet:** nicht geprüft. Das PGN ist UTF-8 und wird in den Tests von python-chess gelesen.
@@ -351,6 +397,7 @@ Das Raster ist der empfindlichste Teil: Mit der alten Voreinstellung lag nur etw
 * `test_pruefung.py`: Zufallspartien als Formular, Störungen, erfundene Züge, Begründungen, Fortsetzungstest, frühere Ursache.
 * `test_pgn.py`: Datum, Kopf, Zeilenumbruch, NAG, Text zu Zellen, Rundlauf.
 * `test_oracle_plausibel.py`: die Zugmerkmale der App gegen eine Referenz mit python-chess (`tests/plausibel_referenz.py`), Sonderstellungen und Zufallspartien.
+* `test_zwei.py`, `test_app_zwei.py`: zwei Formulare (Versatz, Länge, bestätigte Züge, Punkte unabhängig nachgerechnet, falsches zweites Bild, Oberfläche); `test_rechengrenzen.py`: die Protokollzeile.
 * `test_beispiele.py`: jedes Beispiel zeigt seinen Fall; `test_claims.py`: jede Zahl dieser README.
 * `test_ctc.py`, `test_raster.py`, `test_entzerren.py`, `test_lesen.py`: Foto lesen (siehe dort).
 * `test_app.py`: AppTest (Testfälle als Zustand, Vorschläge übernehmen, Tabelle bearbeiten über den Widget-Zustand, Foto nur nach Bestätigung, kein Bild-Cache); `test_lesen.py` auch die Automatik mit simuliertem Erkenner; `test_vorlage.py`: Linienformulare, Bereinigung, Strahlsuche; `test_schwaerzen.py`: Wert der Schwärzen-Komponente, Rahmen der Frontend-Datei; `test_modul_frisch.py`: geänderte Hilfsmodule werden nach einem Update neu geladen (`modul_frisch.py`, siehe unten); `test_runtime_imports.py`: Laufzeitpakete in `requirements.txt`, kein python-chess in der App.
@@ -358,7 +405,7 @@ Das Raster ist der empfindlichste Teil: Mit der alten Voreinstellung lag nur etw
 ## Dateien
 
 `app.py` (Oberfläche) · `pf_brett.py` (Schachregeln) · `pf_notation.py` (Zelle lesen) · `pf_pruefung.py` (Auflösung, Begründung, Partieprüfung) · `pf_pgn.py` (Kopf, PGN, Text zu Zellen) · `pf_logik.py` (Zellen ändern, Export wählen) ·
-`pf_schwaerzen.py` (Foto im Browser wählen und Namen schwärzen) · `modul_frisch.py` (lädt geänderte Hilfsmodule nach einem Update neu; die Streamlit Community Cloud behält sie sonst bis zum Neustart der App) · `pf_constants.py` (Beispiele, Texte) · `pf_ansicht.py` (Brett als SVG) · `pf_pieces.py` (Figuren) · `pf_raster.py` (Foto in Zellen), `pf_entzerren.py` (Raster finden, Perspektive), `pf_ctc.py` (CTC-Rechnung), `pf_erkenner.py` (ONNX-Modell, Simulation), `pf_lesen.py` (Foto lesen, Bildwahrscheinlichkeit, Strahlsuche), `pf_plausibel.py` (wie üblich ist ein Zug) · `tools/plausibel_lernen.py` (lernt dessen Gewichte; braucht zusätzlich scipy) · `tools/messung.py`, `tools/zufall.py`, `tools/messung_hcs.py`, `tools/trocr_messung.py`, `tools/ocr_messung.py` (Messungen) · `data/messung.json`, `data/messung_stichprobe.json`, `data/hcs_beschriftungen.json`, `data/hcs_messung_*.json`.
+`pf_schwaerzen.py` (Foto im Browser wählen und Namen schwärzen) · `modul_frisch.py` (lädt geänderte Hilfsmodule nach einem Update neu; die Streamlit Community Cloud behält sie sonst bis zum Neustart der App) · `pf_constants.py` (Beispiele, Texte) · `pf_ansicht.py` (Brett als SVG) · `pf_pieces.py` (Figuren) · `pf_raster.py` (Foto in Zellen), `pf_entzerren.py` (Raster finden, Perspektive), `pf_ctc.py` (CTC-Rechnung), `pf_erkenner.py` (ONNX-Modell, Simulation), `pf_lesen.py` (Foto lesen, Bildwahrscheinlichkeit, Strahlsuche), `pf_plausibel.py` (wie üblich ist ein Zug), `pf_zwei.py` (zwei Formulare gemeinsam) · `tools/plausibel_lernen.py` (lernt dessen Gewichte; braucht zusätzlich scipy) · `tools/messung.py`, `tools/zufall.py`, `tools/messung_hcs.py`, `tools/trocr_messung.py`, `tools/ocr_messung.py` (Messungen) · `data/messung.json`, `data/messung_stichprobe.json`, `data/hcs_beschriftungen.json`, `data/hcs_messung_*.json`.
 
 ## Quellen und Lizenzen
 

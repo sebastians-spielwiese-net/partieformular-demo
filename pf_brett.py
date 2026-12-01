@@ -62,6 +62,10 @@ SPRUNG = {"N": [tuple(t for t in (_schritt(s, *d) for d in KNIGHT) if t is not N
 STRAHLEN = {"R": [tuple(_strahl(s, *d) for d in ROOK_DIRS) for s in range(64)],
             "B": [tuple(_strahl(s, *d) for d in BISHOP_DIRS) for s in range(64)]}
 STRAHLEN["Q"] = [STRAHLEN["R"][s] + STRAHLEN["B"][s] for s in range(64)]
+# Felder auf den Geraden und den Diagonalen durch s (bis zum Rand, ohne Rücksicht auf Figuren): nur über sie wirken Türme, Läufer und Damen
+GERADEN = [frozenset(t for strahl in STRAHLEN["R"][s] for t in strahl) for s in range(64)]
+DIAGONALEN = [frozenset(t for strahl in STRAHLEN["B"][s] for t in strahl) for s in range(64)]
+LINIEN = [GERADEN[s] | DIAGONALEN[s] for s in range(64)]
 # Rochaderechte, die verfallen, wenn ein Zug von oder auf dieses Feld geht
 RECHTE_VERLUST = {index("e1"): "KQ", index("a1"): "Q", index("h1"): "K", index("e8"): "kq", index("a8"): "q", index("h8"): "k"}
 ANDERE = {"w": "b", "b": "w"}
@@ -70,7 +74,7 @@ ANDERE = {"w": "b", "b": "w"}
 class Stellung:
     """Stellung mit Zugrecht, Rochaderechten, en-passant-Feld, Zähler für die 50-Züge-Regel und die Zugnummer. Unveränderlich benutzt."""
 
-    __slots__ = ("figuren", "am_zug", "rochade", "ep", "halbzuege", "zugnummer", "_legal", "_schach")
+    __slots__ = ("figuren", "am_zug", "rochade", "ep", "halbzuege", "zugnummer", "_legal", "_schach", "_schon_schach")
 
     def __init__(self, figuren: dict, am_zug: str = "w", rochade: str = "KQkq", ep: int | None = None, halbzuege: int = 0, zugnummer: int = 1):
         self.figuren = figuren          # Feld -> (Farbe "w"/"b", Buchstabe PNBRQK)
@@ -81,6 +85,7 @@ class Stellung:
         self.zugnummer = zugnummer
         self._legal: list[Zug] | None = None
         self._schach: bool | None = None
+        self._schon_schach: bool | None = None      # steht der König der Seite, die NICHT am Zug ist, im Schach? (nur in unmöglichen Stellungen)
 
     # ------------------------------------------------------------------ FEN
     @staticmethod
@@ -247,19 +252,35 @@ class Stellung:
 
     def legale_zuege(self) -> list[Zug]:
         if self._legal is None:
-            self._legal = [z for z in self._pseudo() if self._koenig_sicher(z)]
+            self._legal = list(self._erlaubte())
         return self._legal
+
+    def _erlaubte(self):
+        """Die erlaubten unter den pseudolegalen Zügen, in deren Reihenfolge. Abkürzung ohne Nachspielen: Steht der König nicht im Schach und zieht eine andere Figur von
+        einem Feld, das mit ihm auf keiner Geraden oder Diagonalen liegt, kann dadurch kein Schach entstehen (ein Schlag nimmt höchstens Angreifer weg). Ausgenommen ist
+        das Schlagen en passant, das zwei Felder räumt."""
+        zuege = self._pseudo()
+        k = self.koenig(self.am_zug)
+        frei = k is not None and not self.im_schach()
+        linien = LINIEN[k] if frei else ()
+        for z in zuege:
+            if frei and z.von != k and z.von not in linien and z.nach != self.ep:
+                yield z
+            elif self._koenig_sicher(z, k):
+                yield z
 
     def hat_legalen_zug(self) -> bool:
         """Wie `bool(legale_zuege())`, hört aber beim ersten erlaubten Zug auf."""
         if self._legal is not None:
             return bool(self._legal)
-        return any(self._koenig_sicher(z) for z in self._pseudo())
+        return next(self._erlaubte(), None) is not None
 
-    def _koenig_sicher(self, zug: Zug) -> bool:
+    def _koenig_sicher(self, zug: Zug, koenig: int | None) -> bool:
+        """Steht der eigene König (jetzt auf `koenig`) nach dem Zug nicht im Schach?"""
+        if koenig is None:
+            return False
         nxt = self.ausfuehren(zug)
-        k = nxt.koenig(self.am_zug)
-        return k is not None and not nxt.angegriffen(k, nxt.am_zug)
+        return not nxt.angegriffen(zug.nach if zug.von == koenig else koenig, nxt.am_zug)
 
     def ist_schlag(self, zug: Zug) -> bool:
         art = self.figuren[zug.von][1]
@@ -310,10 +331,34 @@ class Stellung:
                     else:
                         zusatz = name(zug.von)
                 s = art + zusatz + ("x" if schlag else "") + ziel
-        nxt = self.ausfuehren(zug)
-        if nxt.im_schach():
-            s += "#" if not nxt.legale_zuege() else "+"
+        if self._kann_schach_geben(zug, farbe, art):
+            nxt = self.ausfuehren(zug)
+            if nxt.im_schach():
+                s += "+" if nxt.hat_legalen_zug() else "#"
         return s
+
+    def _kann_schach_geben(self, zug: Zug, farbe: str, art: str) -> bool:
+        """False nur, wenn der Zug sicher kein Schach gibt: keine Rochade, kein en passant, das Ausgangsfeld liegt auf keiner Linie zum gegnerischen König (kein Abzugsschach)
+        und die gezogene Figur kann ihn von ihrem neuen Feld aus auch ohne Hindernisse nicht angreifen."""
+        k = self.koenig(ANDERE[farbe])
+        if k is None:
+            return True
+        if self._schon_schach is None:
+            self._schon_schach = self.angegriffen(k, farbe)
+        if self._schon_schach:                        # in einer echten Partie unmöglich; bei von Hand eingegebenen Stellungen wird jeder Zug ganz geprüft
+            return True
+        if (art == "K" and abs(zug.nach - zug.von) == 2) or (art == "P" and zug.nach == self.ep) or zug.von in LINIEN[k]:
+            return True
+        art = zug.umw or art
+        if art == "N":
+            return k in SPRUNG["N"][zug.nach]
+        if art == "P":
+            return abs(k % 8 - zug.nach % 8) == 1 and k // 8 - zug.nach // 8 == (1 if farbe == "w" else -1)
+        if art == "R":
+            return k in GERADEN[zug.nach]
+        if art == "B":
+            return k in DIAGONALEN[zug.nach]
+        return art == "Q" and k in LINIEN[zug.nach]
 
     # ---------------------------------------------------------- Partieende
     def ende(self) -> str | None:

@@ -41,7 +41,7 @@ def test_standard_ist_ein_leeres_formular_nur_mit_foto():
     assert not at.sidebar.button and not at.sidebar.header, "keine Seitenleiste mit Beispielen und Einstellungen mehr"
     assert [h.value for h in at.main.header] == ["1 · Foto", "2 · Prüfung gegen die Schachregeln", "3 · PGN für die Datenbank"]
     assert not at.metric and any("Noch keine Züge" in i.value for i in at.info)
-    assert [c.label for c in at.checkbox] == ["Ich bestätige: Ich schwärze die Namen auf dem Foto, oder die Spieler sind mit dem Hochladen einverstanden."]
+    assert [c.label for c in at.checkbox] == ["Ich bestätige: Ich schwärze die Namen auf den Fotos, oder die Spieler sind mit dem Hochladen einverstanden."]
     assert not at.text_area, "kein Textfeld zum Einfügen mehr"
 
 

@@ -1,0 +1,369 @@
+{
+ "hinweis": "Nur Summenzahlen. Zuerst EINE Partie mit 95 Halbzügen auf zwei eigenen Formularen (Handyfoto und Scan; Bilder und Züge sind nicht im Repository). Fehler auf den Blättern sind künstlich erzeugt (Zelle entfernt oder dieselbe Zelle zweimal). Prüfkarte durchgespielt mit stets richtiger Antwort. Fremde Blätter: 8 Formulare des HCS-Datensatzes, mit dem Modell der App gelesen. Dazu unabhängige Paare (eigener Abschnitt).",
+ "datum": "2026-11-30",
+ "einstellungen": {
+  "abzug_je_fehler": 12,
+  "reserve_je_versatzlage": 3,
+  "groesster_versatz": 2,
+  "hoechstens_fehler": 4,
+  "mindest_uebereinstimmung": 0.65
+ },
+ "faelle": [
+  {
+   "gruppe": "ohne Fehler",
+   "faelle": 6,
+   "richtig": [
+    94,
+    95
+   ],
+   "richtig_ohne_versatzsuche": [
+    94,
+    95
+   ],
+   "klicks": [
+    4,
+    9
+   ],
+   "unmarkiert_falsch": 0,
+   "am_ende_falsch": 0,
+   "laenge_95": 6,
+   "als_fremd_gemeldet": 0
+  },
+  {
+   "gruppe": "ein Fehler",
+   "faelle": 12,
+   "richtig": [
+    94,
+    94
+   ],
+   "richtig_ohne_versatzsuche": [
+    29,
+    94
+   ],
+   "klicks": [
+    6,
+    6
+   ],
+   "unmarkiert_falsch": 0,
+   "am_ende_falsch": 0,
+   "laenge_95": 12,
+   "als_fremd_gemeldet": 0
+  },
+  {
+   "gruppe": "zwei Fehler, ein Blatt",
+   "faelle": 6,
+   "richtig": [
+    94,
+    95
+   ],
+   "richtig_ohne_versatzsuche": [
+    29,
+    73
+   ],
+   "klicks": [
+    6,
+    6
+   ],
+   "unmarkiert_falsch": 0,
+   "am_ende_falsch": 0,
+   "laenge_95": 6,
+   "als_fremd_gemeldet": 0
+  },
+  {
+   "gruppe": "zwei Fehler, je Blatt einer",
+   "faelle": 6,
+   "richtig": [
+    94,
+    94
+   ],
+   "richtig_ohne_versatzsuche": [
+    33,
+    51
+   ],
+   "klicks": [
+    6,
+    6
+   ],
+   "unmarkiert_falsch": 0,
+   "am_ende_falsch": 0,
+   "laenge_95": 6,
+   "als_fremd_gemeldet": 0
+  },
+  {
+   "gruppe": "derselbe Zug fehlt auf beiden",
+   "faelle": 3,
+   "richtig": [
+    94,
+    94
+   ],
+   "richtig_ohne_versatzsuche": [
+    21,
+    60
+   ],
+   "klicks": [
+    7,
+    8
+   ],
+   "unmarkiert_falsch": 0,
+   "am_ende_falsch": 0,
+   "laenge_95": 3,
+   "als_fremd_gemeldet": 0
+  },
+  {
+   "gruppe": "Blatt endet früher",
+   "faelle": 4,
+   "richtig": [
+    94,
+    94
+   ],
+   "richtig_ohne_versatzsuche": [
+    95,
+    95
+   ],
+   "klicks": [
+    6,
+    6
+   ],
+   "unmarkiert_falsch": 0,
+   "am_ende_falsch": 0,
+   "laenge_95": 4,
+   "als_fremd_gemeldet": 0
+  },
+  {
+   "gruppe": "Fremdes am Ende",
+   "faelle": 2,
+   "richtig": [
+    94,
+    94
+   ],
+   "richtig_ohne_versatzsuche": [
+    95,
+    95
+   ],
+   "klicks": [
+    6,
+    6
+   ],
+   "unmarkiert_falsch": 0,
+   "am_ende_falsch": 0,
+   "laenge_95": 2,
+   "als_fremd_gemeldet": 0
+  }
+ ],
+ "klicks_ein_blatt": {
+  "foto": [
+   14,
+   20
+  ],
+  "scan": [
+   35,
+   39
+  ]
+ },
+ "fremdes_blatt": {
+  "laeufe": 48,
+  "erkannt": 48,
+  "hoechste_uebereinstimmung_fremd": 0.61,
+  "kleinste_uebereinstimmung_echt": 0.77,
+  "richtig_gemeinsam_eigenes_zuerst": [
+   0,
+   81
+  ],
+  "richtig_eigenes_allein": [
+   60,
+   95
+  ]
+ },
+ "abzug_bei_bekannter_laenge": {
+  "8": {
+   "fehlerfrei_mit_falschem_versatz": 2,
+   "fehlerfaelle_richtig": [
+    94,
+    95
+   ]
+  },
+  "12": {
+   "fehlerfrei_mit_falschem_versatz": 0,
+   "fehlerfaelle_richtig": [
+    94,
+    95
+   ]
+  },
+  "4": {
+   "fehlerfrei_mit_falschem_versatz": 5,
+   "fehlerfaelle_richtig": [
+    69,
+    95
+   ]
+  },
+  "16": {
+   "fehlerfrei_mit_falschem_versatz": 0,
+   "fehlerfaelle_richtig": [
+    95,
+    95
+   ]
+  }
+ },
+ "abzug_16_derselbe_zug_fehlt_auf_beiden_richtig": [
+  39,
+  95
+ ],
+ "reserve_simulation_beiden_fehlt_derselbe_zug": {
+  "ohne_reserve": [
+   14,
+   15
+  ],
+  "mit_reserve_3": [
+   15,
+   15
+  ]
+ },
+ "modul_gleich_messskript_ohne_reserve": [
+  39,
+  39
+ ],
+ "tempo": {
+  "bedingung": "Windows, 16 Kerne, Python 3.14, Rechner nebenher belegt; Median aus 5 abwechselnden Runden, alter und neuer Code in eigenen Prozessen",
+  "sekunden": {
+   "ein Blatt (Foto)": {
+    "vorher_s": 7.19,
+    "nachher_s": 5.21,
+    "anteil_je_runde": [
+     0.67,
+     0.72,
+     0.75
+    ]
+   },
+   "ein Blatt (Foto), Nachsuche ab Halbzug 21": {
+    "vorher_s": 1.38,
+    "nachher_s": 0.45,
+    "anteil_je_runde": [
+     0.29,
+     0.31,
+     0.35
+    ]
+   },
+   "ein Blatt (Scan)": {
+    "vorher_s": 9.26,
+    "nachher_s": 6.6,
+    "anteil_je_runde": [
+     0.68,
+     0.72,
+     0.76
+    ]
+   },
+   "ein Blatt (Scan), Nachsuche ab Halbzug 21": {
+    "vorher_s": 1.61,
+    "nachher_s": 0.47,
+    "anteil_je_runde": [
+     0.26,
+     0.29,
+     0.31
+    ]
+   },
+   "zwei Blätter": {
+    "vorher_s": 16.82,
+    "nachher_s": 10.05,
+    "anteil_je_runde": [
+     0.58,
+     0.62,
+     0.62
+    ]
+   },
+   "zwei Blätter, Nachsuche ab Halbzug 21": {
+    "vorher_s": 5.22,
+    "nachher_s": 1.22,
+    "anteil_je_runde": [
+     0.22,
+     0.23,
+     0.24
+    ]
+   }
+  }
+ },
+ "tempo_ergebnisgleich": {
+  "suchen_gleiche_zuege": [
+   79,
+   79
+  ],
+  "davon_ein_blatt_bitgleich": [
+   24,
+   24
+  ],
+  "groesste_zahlenabweichung": 4.6e-13,
+  "regeln_stellungen": 54177,
+  "regeln_zuege": 885274
+ },
+ "suche_behaelt_mb": {
+  "bedingung": "Zuwachs durch eine erste Suche (Windows); die Suche bleibt je Sitzung erhalten",
+  "ein_blatt": {
+   "vorher": 100,
+   "jetzt": 97
+  },
+  "zwei_blaetter": {
+   "vorher": 150,
+   "jetzt": 140
+  }
+ },
+ "unabhaengige_paare": {
+  "quelle": "HCS-Datensatz (Formulare mit Abschrift): Blattpaare derselben Partie, an fast gleicher Abschrift erkannt. Wahrheit ist nur der regelkonforme gemeinsame Anfang der Abschriften.",
+  "ungesehen_vergleichsmodell": {
+   "paare": 3,
+   "pruefbare_halbzuege": 36,
+   "richtig_gemeinsam": 35,
+   "richtig_erstes_blatt": 36,
+   "richtig_zweites_blatt": 36,
+   "richtig_je_paar_besseres_blatt": 36,
+   "als_fremd_verworfen": 0,
+   "paare_mit_versatz_im_pruefbaren_teil": 0,
+   "unmarkiert_falsch": 0,
+   "kleinste_uebereinstimmung": 0.89
+  },
+  "mit_der_app_gelesen": {
+   "paare": 16,
+   "pruefbare_halbzuege": 464,
+   "richtig_gemeinsam": 464,
+   "richtig_erstes_blatt": 425,
+   "richtig_zweites_blatt": 450,
+   "richtig_je_paar_besseres_blatt": 464,
+   "als_fremd_verworfen": 0,
+   "paare_mit_versatz_im_pruefbaren_teil": 2,
+   "unmarkiert_falsch": 0,
+   "kleinste_uebereinstimmung": 0.67,
+   "bedingung": "Raster und Lesen wie in der App; das Modell der App hat diese Blätter im Training gesehen, die Trefferzahlen sind deshalb zu günstig",
+   "ausgewaehlt": 17,
+   "ohne_brauchbares_raster": 1,
+   "gemeldete_versaetze_an_den_abschriften_nachgeprueft": {
+    "paare": 2,
+    "echt": 2,
+    "was": [
+     "ein Schreiber hat zwei Züge nicht notiert",
+     "ein Raster las zwei Zeilen über der Partie mit"
+    ],
+    "richtig_betroffenes_blatt_allein_und_gemeinsam": [
+     [
+      39,
+      52
+     ],
+     [
+      0,
+      26
+     ]
+    ],
+    "pruefbar": [
+     52,
+     26
+    ]
+   }
+  },
+  "andere_abzuege_gleich_viele_richtig": {
+   "8": 464,
+   "16": 464
+  },
+  "falsch_gepaart": {
+   "laeufe": 16,
+   "verworfen": 16,
+   "hoechste_uebereinstimmung": 0.57
+  }
+ }
+}

@@ -359,6 +359,61 @@ def test_messung_markierung_steht_in_der_readme_und_passt_zur_regel():
     assert f"in {f['neu']['erste_falsche_markiert']} von {f['neu']['mit_fehlern']} Fällen markiert (früher in {f['frueher']['erste_falsche_markiert']}), an den eigenen in {e['neu']['erste_falsche_markiert']} von {e['neu']['mit_fehlern']} Läufen mit Fehlern" in README
 
 
+def test_messung_zwei_formulare_steht_in_der_readme_und_passt_zum_modul():
+    """Die README-Zahlen zu zwei Formularen und zum Tempo kommen aus data/messung_zwei.json, und gemessen wurden die Einstellungen, die die App benutzt."""
+    import pf_zwei as Z
+    m = json.loads((WURZEL / "data" / "messung_zwei.json").read_text(encoding="utf-8"))
+    e = m["einstellungen"]
+    assert (Z.VERSATZ_STRAFE, Z.LAGEN_RESERVE, Z.MAX_VERSATZ, Z.MAX_AENDERUNGEN, Z.MIN_UEBEREINSTIMMUNG) == tuple(
+        e[k] for k in ("abzug_je_fehler", "reserve_je_versatzlage", "groesster_versatz", "hoechstens_fehler", "mindest_uebereinstimmung"))
+    assert f"kostet {e['abzug_je_fehler']} Punkte" in README and f"höchstens {e['hoechstens_fehler']} je Partie" in README and f"je Versatzlage {e['reserve_je_versatzlage']} erhalten" in README
+    von = lambda s: f"{s[0]}" if s[0] == s[1] else f"{s[0]} bis {s[1]}"  # noqa: E731
+    for g in m["faelle"]:
+        assert f"| {g['faelle']} | {von(g['richtig'])} | {von(g['richtig_ohne_versatzsuche'])} | {von(g['klicks'])} |" in README, g["gruppe"]
+        assert g["unmarkiert_falsch"] == 0 and g["am_ende_falsch"] == 0 and g["laenge_95"] == g["faelle"] and g["als_fremd_gemeldet"] == 0
+    assert sum(g["faelle"] for g in m["faelle"]) == 39 and "In allen 39 Fällen stimmte die Länge" in README
+    k, f = m["klicks_ein_blatt"], m["fremdes_blatt"]
+    assert f"brauchte sie {von(k['foto'])} (Foto) und {von(k['scan'])} Klicks (Scan)" in README
+    assert f"In {f['erkannt']} von {f['laeufe']} Versuchen mit fremden Formularen" in README and f["erkannt"] == f["laeufe"]
+    assert f["hoechste_uebereinstimmung_fremd"] < e["mindest_uebereinstimmung"] < f["kleinste_uebereinstimmung_echt"]
+    assert f"(höchster Wert {round(100 * f['hoechste_uebereinstimmung_fremd'])} %)" in README and f"(kleinster Wert {round(100 * f['kleinste_uebereinstimmung_echt'])} %)" in README
+    assert f"von {von(f['richtig_eigenes_allein'])} auf {von(f['richtig_gemeinsam_eigenes_zuerst'])} richtige Halbzüge" in README
+    for stufe in ("4", "8"):
+        assert m["abzug_bei_bekannter_laenge"][stufe]["fehlerfrei_mit_falschem_versatz"] > 0
+    assert m["abzug_bei_bekannter_laenge"]["12"]["fehlerfrei_mit_falschem_versatz"] == 0
+    assert f"nur {m['abzug_16_derselbe_zug_fehlt_auf_beiden_richtig'][0]} Halbzüge richtig" in README
+    komma = lambda x: f"{x:.1f}".replace(".", ",")  # noqa: E731
+    for name, werte in m["tempo"]["sekunden"].items():
+        if "(Scan), Nachsuche" not in name:
+            assert f"| {komma(werte['vorher_s'])} | {komma(werte['nachher_s'])} |" in README, name
+        assert werte["nachher_s"] < werte["vorher_s"]
+    g = m["tempo_ergebnisgleich"]
+    assert g["suchen_gleiche_zuege"][0] == g["suchen_gleiche_zuege"][1] and f"In {g['suchen_gleiche_zuege'][1]} Suchen" in README
+    assert f"in {g['regeln_stellungen']} Stellungen mit {g['regeln_zuege']} Zügen" in README and g["groesste_zahlenabweichung"] < 1e-12
+    s = m["suche_behaelt_mb"]
+    assert f"rund {s['ein_blatt']['jetzt']} MB mit einem und {s['zwei_blaetter']['jetzt']} MB mit zwei Blättern" in README
+
+
+def test_unabhaengige_paare_stehen_in_der_readme():
+    """Die README-Zahlen zu den Paaren zweier Schreiber kommen aus data/messung_zwei.json."""
+    import pf_zwei as Z
+    p = json.loads((WURZEL / "data" / "messung_zwei.json").read_text(encoding="utf-8"))["unabhaengige_paare"]
+    a, u, f = p["mit_der_app_gelesen"], p["ungesehen_vergleichsmodell"], p["falsch_gepaart"]
+    proz = lambda x: f"{round(100 * x)} %"  # noqa: E731
+    assert f"**{a['paare']} Paare, wie die App gelesen**" in README and f"; {a['ohne_brauchbares_raster']} weiteres ohne brauchbares Raster" in README and a["ausgewaehlt"] - a["paare"] == a["ohne_brauchbares_raster"]
+    assert f"Gemeinsam waren {a['richtig_gemeinsam']} von {a['pruefbare_halbzuege']} Halbzügen richtig" in README and a["richtig_gemeinsam"] == a["richtig_je_paar_besseres_blatt"]
+    assert f"(erstes Blatt {a['richtig_erstes_blatt']}, zweites {a['richtig_zweites_blatt']})" in README and a["unmarkiert_falsch"] == 0 and a["als_fremd_verworfen"] == 0
+    n = p["gemeldete_versaetze_an_den_abschriften_nachgeprueft"] if "gemeldete_versaetze_an_den_abschriften_nachgeprueft" in p else a["gemeldete_versaetze_an_den_abschriften_nachgeprueft"]
+    assert n["paare"] == n["echt"] == a["paare_mit_versatz_im_pruefbaren_teil"] and f"In {n['paare']} Paaren" in README
+    for (allein, gemeinsam), pruefbar in zip(n["richtig_betroffenes_blatt_allein_und_gemeinsam"], n["pruefbar"]):
+        assert gemeinsam == pruefbar and f"allein {allein} von {pruefbar}" in README and f"gemeinsam {gemeinsam})" in README
+    assert Z.MIN_UEBEREINSTIMMUNG < a["kleinste_uebereinstimmung"] and f"Der kleinste Wert war {proz(a['kleinste_uebereinstimmung'])}" in README
+    assert f["verworfen"] == f["laeufe"] and f["hoechste_uebereinstimmung"] < Z.MIN_UEBEREINSTIMMUNG and f"Alle {f['verworfen']} von {f['laeufe']} absichtlich falsch gepaarten" in README
+    assert f"(höchster Wert {proz(f['hoechste_uebereinstimmung'])})" in README
+    assert f"**{u['paare']} Paare, die ein Vergleichsmodell nie sah:** {u['richtig_gemeinsam']} von {u['pruefbare_halbzuege']} Halbzügen richtig, mit dem besseren Blatt allein {u['richtig_je_paar_besseres_blatt']}" in README
+    assert u["richtig_gemeinsam"] <= u["richtig_je_paar_besseres_blatt"] and "**Hier brachte das zweite Blatt nichts:**" in README
+
+
 def test_messung_speicher_steht_in_der_readme_und_passt_zur_stapelgroesse():
     """Die README-Zahlen zum Speicher kommen aus data/messung_speicher.json, und gemessen wurde die Stapelgröße, die die App benutzt."""
     import pf_erkenner

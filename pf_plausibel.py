@@ -72,14 +72,23 @@ class _Gleiter:
 
 _laeufer = _Gleiter("B")
 _turm = _Gleiter("R")
+# alle Strahlfelder ohne Rücksicht auf Figuren: Steht dort kein passender Gleiter, braucht dessen Angriff nicht nachgeschlagen zu werden
+_GERADEN = tuple(_maske(B.GERADEN[s]) for s in range(64))
+_DIAGONALEN = tuple(_maske(B.DIAGONALEN[s]) for s in range(64))
 
 
 def _angreifer(bb: list, farbe: int, s: int, belegt: int) -> int:
     """Figuren der Farbe `farbe` (nach den Masken `bb`), die das Feld s angreifen, wenn die Felder `belegt` besetzt sind; nur Figuren auf besetzten Feldern zählen."""
     o = 6 * farbe
+    treffer = (_SPRUNG_N[s] & bb[o + SPRINGER]) | (_SPRUNG_K[s] & bb[o + KOENIG]) | (_BAUER[1 - farbe][s] & bb[o + BAUER])
     dame = bb[o + DAME]
-    return ((_SPRUNG_N[s] & bb[o + SPRINGER]) | (_SPRUNG_K[s] & bb[o + KOENIG]) | (_BAUER[1 - farbe][s] & bb[o + BAUER])
-            | (_turm(s, belegt) & (bb[o + TURM] | dame)) | (_laeufer(s, belegt) & (bb[o + LAEUFER] | dame))) & belegt
+    gerade = (bb[o + TURM] | dame) & _GERADEN[s]
+    if gerade:
+        treffer |= _turm(s, belegt) & gerade
+    schraeg = (bb[o + LAEUFER] | dame) & _DIAGONALEN[s]
+    if schraeg:
+        treffer |= _laeufer(s, belegt) & schraeg
+    return treffer & belegt
 
 
 def _felder(maske: int):
