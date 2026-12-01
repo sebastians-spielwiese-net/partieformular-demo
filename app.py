@@ -108,8 +108,11 @@ def _erkenner_zur_klasse(klasse: int, tta: bool) -> ER.Erkenner:
 
 def _erkenner(tta: bool = False) -> ER.Erkenner:
     """Das Modell je Prozess nur einmal laden. Der Schlüssel enthält die Klasse: Lädt `modul_frisch` nach einem Update `pf_erkenner` neu, entsteht ein neues Objekt.
-    Ohne das bliebe das alte im Cache, und ihm fehlen neue Methoden."""
-    return _erkenner_zur_klasse(id(ER.OnnxErkenner), tta)
+    Ohne das bliebe das alte im Cache, und ihm fehlen neue Methoden. Vor jedem Lesen wird die Kerngrenze des Servers neu geprüft (`OnnxErkenner.anpassen`)."""
+    erkenner = _erkenner_zur_klasse(id(ER.OnnxErkenner), tta)
+    if hasattr(erkenner, "anpassen"):
+        erkenner.anpassen()
+    return erkenner
 
 
 def _raster(p: str = "pf_r_") -> R.Raster:

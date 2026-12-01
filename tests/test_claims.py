@@ -418,11 +418,19 @@ def test_messung_threads_steht_in_der_readme_und_passt_zur_regel():
     """Die README-Zahlen zur Threadzahl kommen aus data/messung_threads.json, und die Regel der App wählt in den gemessenen Umgebungen das, was gemessen wurde."""
     import pf_erkenner as E
     m = json.loads((WURZEL / "data" / "messung_threads.json").read_text(encoding="utf-8"))
-    o, u = m["oeffentliche_fassung_meldet"], m["umgebungen"]
-    wahl = E.threadzahl({"kerne_gemeldet": o["kerne_gemeldet"], "kerne_zugeteilt": o["kerne_zugeteilt"], "cpu_grenze": o["cpu_grenze_kerne"]})
-    assert wahl == u["cloud"]["varianten"]["regel"]["faeden"] == u["festgelegt"]["varianten"]["regel"]["faeden"] == 2
+    zeilen, u = m["beobachtungen_oeffentliche_fassung"]["zeilen"], m["umgebungen"]
+    wahl = [E.threadzahl({"kerne_gemeldet": z["kerne_gemeldet"], "kerne_zugeteilt": z["kerne_zugeteilt"], "cpu_grenze": z["cpu_grenze_kerne"]}) for z in zeilen]
+    assert [z["cpu_grenze_kerne"] for z in zeilen] == [2.0, "keine"] and wahl == [2, 0], "beide Beobachtungen: einmal greift die Regel, einmal nicht"
+    assert wahl[0] == u["cloud"]["varianten"]["regel"]["faeden"] == u["festgelegt"]["varianten"]["regel"]["faeden"]
     assert u["frei"]["varianten"]["regel"]["faeden"] == u["frei"]["varianten"]["vorgabe"]["faeden"] == 0 and "Ohne Grenze greift die Regel nicht" in README
-    assert f"meldet dem Programm {o['kerne_gemeldet']} Kerne, erlaubt ihm aber nur {int(o['cpu_grenze_kerne'])} (Speichergrenze {o['speichergrenze_mb']} MB)" in README
+    erste = zeilen[0]
+    assert f"wurden {erste['kerne_gemeldet']} gemeldete Kerne und {erste['speichergrenze_mb']} MB Speichergrenze beobachtet, **die CPU-Grenze aber nicht einheitlich:**" in README
+    assert f"nannte {int(erste['cpu_grenze_kerne'])} Kerne" in README and "stand dort „keine“. Ob die Grenze erst später gesetzt wird oder vom Server abhängt, ist offen." in README
+    assert "erlaubt ihm aber nur" not in README, "der frühere, zu starke Satz"
+    n = m["grenze_nachtraeglich"]
+    k_ = lambda x: f"{x:.1f}".replace(".", ",")  # noqa: E731
+    assert (f"Lesen ohne Grenze {k_(n['lesen_ohne_grenze_s'])} s, danach mit der alten Sitzung {k_(n['lesen_mit_grenze_alte_sitzung_s'])} s, nach dem Nachprüfen {k_(n['lesen_mit_grenze_nach_nachpruefen_s'])} s") in README
+    assert n["bitgleiche_zellen"][0] == n["bitgleiche_zellen"][1] and n["lesen_mit_grenze_nach_nachpruefen_s"] < n["lesen_mit_grenze_alte_sitzung_s"] / 2
     komma = lambda x: f"{x:.1f}".replace(".", ",")  # noqa: E731
     for name in ("cloud", "festgelegt"):
         v, r = (u[name]["varianten"][a]["lesen_s"] for a in ("vorgabe", "regel"))

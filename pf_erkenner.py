@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -101,7 +102,7 @@ def verschieben(x: np.ndarray, dx: int, faktor: float) -> np.ndarray:
     return bild[None, None].astype(np.float32)
 
 
-_grenzen_protokolliert = False
+_zuletzt_gemeldet: str | None = None       # die letzte Protokollzeile zu den Rechengrenzen (ohne Zeitstempel)
 
 
 def _lies(datei: Path) -> str | None:
@@ -153,30 +154,58 @@ def grenzen_zeile(g: dict, version: str, faeden: int = 0) -> str:
             f"Speichergrenze {wert(g['speicher_grenze_mb'], ' MB')}; onnxruntime {version}, Threadzahl: {faeden or 'Voreinstellung'}")
 
 
+def pruefe_grenzen(version: str = "unbekannt") -> int:
+    """Liest die Grenzen jetzt und gibt die passende Threadzahl zurück (0: Voreinstellung). Hat sich seit dem letzten Mal etwas geändert, kommt eine Zeile mit Uhrzeit ins
+    Serverprotokoll (keine Nutzerdaten). Wirft nie: Was sich nicht ermitteln lässt, gilt als „keine Grenze“."""
+    global _zuletzt_gemeldet
+    try:
+        grenzen = rechengrenzen()
+        faeden = threadzahl(grenzen)
+        zeile = grenzen_zeile(grenzen, version, faeden)
+    except Exception as fehler:
+        faeden, zeile = 0, f"Rechengrenzen: nicht ermittelt ({type(fehler).__name__})"
+    if zeile != _zuletzt_gemeldet:
+        _zuletzt_gemeldet = zeile
+        print(f"{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())} UTC {zeile}", flush=True)
+    return faeden
+
+
 class OnnxErkenner(Erkenner):
     """`tta=True` liest jede Zelle fünfmal (verschoben und gestreckt) und mittelt die Wahrscheinlichkeiten: gemessen etwas besser, aber fünfmal so langsam."""
 
     def __init__(self, pfad: Path = MODELL_DATEI, tta: bool = False):
         import onnxruntime as ort
-        global _grenzen_protokolliert
-        melden, _grenzen_protokolliert = not _grenzen_protokolliert, True   # einmal je Prozess ins Serverprotokoll (keine Nutzerdaten)
-        faeden, optionen = 0, {}
-        try:
-            grenzen = rechengrenzen()
-            faeden = threadzahl(grenzen)
-            if faeden:
+        self.pfad = pfad
+        self.faeden = pruefe_grenzen(getattr(ort, "__version__", "unbekannt"))
+        self.sitzung = self._neue_sitzung(ort, self.faeden)
+        self.eingabe = self.sitzung.get_inputs()[0].name
+        self.tta = tta
+
+    def _neue_sitzung(self, ort, faeden: int):
+        optionen = {}
+        if faeden:
+            try:
                 einstellungen = ort.SessionOptions()
                 einstellungen.intra_op_num_threads = faeden
                 optionen["sess_options"] = einstellungen
-            if melden:
-                print(grenzen_zeile(grenzen, getattr(ort, "__version__", "unbekannt"), faeden), flush=True)
-        except Exception as fehler:                                        # weder die Zeile noch die Threadzahl darf das Laden des Modells verhindern
-            optionen = {}
-            if melden:
-                print(f"Rechengrenzen: nicht ermittelt ({type(fehler).__name__})", flush=True)
-        self.sitzung = ort.InferenceSession(str(pfad), providers=["CPUExecutionProvider"], **optionen)
-        self.eingabe = self.sitzung.get_inputs()[0].name
-        self.tta = tta
+            except Exception as fehler:                                    # die Threadzahl darf das Laden des Modells nie verhindern
+                print(f"Rechengrenzen: Threadzahl nicht gesetzt ({type(fehler).__name__})", flush=True)
+        return ort.InferenceSession(str(self.pfad), providers=["CPUExecutionProvider"], **optionen)
+
+    def anpassen(self) -> bool:
+        """Vor einem Lesen: Hat sich die passende Threadzahl geändert, bekommt das Modell eine neue Rechensitzung (die Grenze kann auch erst nach dem Start des Servers
+        gelten). Die alte wird erst ersetzt, wenn die neue steht; eine gerade laufende Rechnung läuft auf ihrer Sitzung zu Ende. True, wenn gewechselt wurde."""
+        import onnxruntime as ort
+        faeden = pruefe_grenzen(getattr(ort, "__version__", "unbekannt"))
+        if faeden == self.faeden:
+            return False
+        try:
+            neu = self._neue_sitzung(ort, faeden)
+        except Exception as fehler:                                        # dann bleibt die bisherige Sitzung
+            print(f"Rechengrenzen: neue Sitzung gescheitert ({type(fehler).__name__}); die bisherige bleibt", flush=True)
+            return False
+        self.sitzung, self.faeden = neu, faeden
+        return True
 
     def logp(self, zelle: Image.Image, schluessel: int | None = None) -> np.ndarray:
         return self.logp_viele([zelle], [schluessel])[0]

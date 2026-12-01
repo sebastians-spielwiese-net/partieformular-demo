@@ -107,9 +107,11 @@ Ein Formular, bei dem die Nummern fehlen oder verdeckt sind (auch durch eine zu 
 
 **Tempo ohne Verlust:** Das Modell bekommt mehrere Bilder auf einmal (`pf_erkenner.STAPEL`, zuerst bis zu 60, jetzt 30; siehe „Speicher“), und die Suche bewertet alle Züge eines Halbzugs in einem gemeinsamen CTC-Durchlauf (`pf_ctc.logwahrscheinlichkeiten`). Auf beiden Blättern unten waren Verteilungen, Entscheidungen und Nachsuche vor und nach diesem Umbau bitgleich. In 4 abwechselnden Messungen (zwei Blätter, je zweimal) war die erste Suche 49 bis 67 % kürzer. Die Lesezeit schwankte dabei wegen anderer Rechnungen auf demselben Rechner zu stark für eine Angabe; das Modell allein brauchte in einer Einzelmessung mit Stapeln rund 30 % weniger Zeit. In der Cloud ist nichts davon gemessen.
 
-Beim ersten Laden des Modells schreibt die App eine Zeile ins Serverprotokoll: gemeldete und zugeteilte Rechenkerne, CPU- und Speichergrenze der Linux-Kontrollgruppe, Version von onnxruntime (`pf_erkenner.rechengrenzen`; keine Nutzerdaten). Sie dient dazu, Messungen zu Tempo und Speicher auf den Server zu beziehen.
+Beim Laden des Modells, und wenn sich vor einem Lesen daran etwas geändert hat, schreibt die App eine Zeile mit Uhrzeit ins Serverprotokoll: gemeldete und zugeteilte Rechenkerne, CPU- und Speichergrenze der Linux-Kontrollgruppe, Version von onnxruntime (`pf_erkenner.rechengrenzen`; keine Nutzerdaten). Sie dient dazu, Messungen zu Tempo und Speicher auf den Server zu beziehen.
 
-**Threadzahl des Modells** (`pf_erkenner.threadzahl`, `data/messung_threads.json`): Die öffentliche Fassung meldet dem Programm 16 Kerne, erlaubt ihm aber nur 2 (Speichergrenze 3072 MB). onnxruntime startet dann zu viele Rechenfäden, die sich gegenseitig ausbremsen.
+**Threadzahl des Modells** (`pf_erkenner.threadzahl`, `data/messung_threads.json`): Darf ein Programm weniger Kerne nutzen, als ihm gemeldet werden, startet onnxruntime zu viele Rechenfäden, die sich gegenseitig ausbremsen.
+In der öffentlichen Fassung wurden 16 gemeldete Kerne und 3072 MB Speichergrenze beobachtet, **die CPU-Grenze aber nicht einheitlich:** Die Protokollzeile eines seit etwa einem Tag laufenden Prozesses nannte 2 Kerne; beim ersten Laden wenige Minuten nach einem Neustart (1.12.2026) stand dort „keine“. Ob die Grenze erst später gesetzt wird oder vom Server abhängt, ist offen.
+Deshalb prüft die App **vor jedem Lesen** neu. Ändert sich die passende Threadzahl, bekommt das Modell eine neue Rechensitzung (es bleibt ein Modell; scheitert das, bleibt die alte).
 Steht dem Prozess höchstens die Hälfte der gemeldeten Kerne zu (CPU-Grenze der Linux-Kontrollgruppe oder zugeteilte Kerne), bekommt das Modell so viele Fäden, wie ihm zustehen; sonst bleibt es bei der Voreinstellung. Sekunden für das ganze Lesen des Handyfotos, Median (Spanne), in Docker:
 
 | Umgebung | Läufe je Variante | Voreinstellung | nach der Regel |
@@ -118,7 +120,8 @@ Steht dem Prozess höchstens die Hälfte der gemeldeten Kerne zu (CPU-Grenze der
 | auf 2 Kerne festgelegt | 2 | 82,9 (78,7 bis 87,1) | 40,6 (39,8 bis 41,5) |
 
 Die Modellausgaben waren in allen Varianten bitgleich (102 von 102 Zellen). Ohne Grenze greift die Regel nicht, die Einstellung ist dort dieselbe wie vorher. Zusätzlich die Warteschleife der Rechenfäden abzuschalten, brachte nichts: Das Lesen war nicht schneller (42,3 s im Median), die Suche danach im Median langsamer (10,7 statt 5,4 s).
-Die Zeiten schwankten stark (nebenher lief ein anderer Container). **In der Cloud selbst ist die Wirkung noch nicht gemessen.**
+Die Zeiten schwankten stark (nebenher lief ein anderer Container). **Grenze, die erst nach dem Start kommt** (nachgestellt, ein Lauf: Container ohne Grenze gestartet, Modell geladen, dann bei laufendem Betrieb auf 2 Kerne begrenzt): Lesen ohne Grenze 26,7 s, danach mit der alten Sitzung 105,3 s, nach dem Nachprüfen 37,8 s; die Ausgaben aller drei Lesungen waren bitgleich (102 von 102 Zellen).
+**In der Cloud selbst ist die Wirkung noch nicht gemessen.**
 
 **Speicher** (`data/messung_speicher.json`, nur Summenzahlen): Mit 30 statt 60 Bildern je Durchlauf ist die Speicherspitze beim Lesen des Handyfotos unten (101 beschriebene Zellen) etwa halb so groß. Spitzenspeicher des ganzen Prozesses in MB, je der größere Wert aus zwei Läufen:
 

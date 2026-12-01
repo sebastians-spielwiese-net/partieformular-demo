@@ -38,7 +38,7 @@ def test_die_zeile_erscheint_beim_ersten_laden_des_modells_genau_einmal(monkeypa
     import types
     sitzung = types.SimpleNamespace(get_inputs=lambda: [types.SimpleNamespace(name="bild")])
     monkeypatch.setitem(sys.modules, "onnxruntime", types.SimpleNamespace(__version__="9.9.9", InferenceSession=lambda *a, **k: sitzung))
-    monkeypatch.setattr(E, "_grenzen_protokolliert", False)
+    monkeypatch.setattr(E, "_zuletzt_gemeldet", None)
     E.OnnxErkenner(tta=True)
     E.OnnxErkenner(tta=False)
     ausgabe = capsys.readouterr().out
@@ -52,7 +52,7 @@ def test_die_protokollzeile_verhindert_das_laden_nie(monkeypatch, capsys, ohne_v
     sitzung = types.SimpleNamespace(get_inputs=lambda: [types.SimpleNamespace(name="bild")])
     ort = types.SimpleNamespace(InferenceSession=lambda *a, **k: sitzung, **({} if ohne_version else {"__version__": "9.9.9"}))
     monkeypatch.setitem(sys.modules, "onnxruntime", ort)
-    monkeypatch.setattr(E, "_grenzen_protokolliert", False)
+    monkeypatch.setattr(E, "_zuletzt_gemeldet", None)
     if fehler:
         def kaputt():
             raise PermissionError("gesperrt")
@@ -94,7 +94,7 @@ def test_modell_bekommt_die_threadzahl_jedes_mal_die_zeile_nur_einmal(monkeypatc
     import sys
     aufrufe = []
     monkeypatch.setitem(sys.modules, "onnxruntime", _ersatz_ort(aufrufe))
-    monkeypatch.setattr(E, "_grenzen_protokolliert", False)
+    monkeypatch.setattr(E, "_zuletzt_gemeldet", None)
     monkeypatch.setattr(E, "rechengrenzen", lambda: {"kerne_gemeldet": 16, "kerne_zugeteilt": 16, "cpu_grenze": cpu, "speicher_grenze_mb": 3072})
     E.OnnxErkenner()
     E.OnnxErkenner(tta=True)
@@ -114,8 +114,60 @@ def test_scheitern_die_einstellungen_laedt_das_modell_mit_der_voreinstellung(mon
     ort = _ersatz_ort(aufrufe)
     ort.SessionOptions = kaputt
     monkeypatch.setitem(sys.modules, "onnxruntime", ort)
-    monkeypatch.setattr(E, "_grenzen_protokolliert", False)
+    monkeypatch.setattr(E, "_zuletzt_gemeldet", None)
     monkeypatch.setattr(E, "rechengrenzen", lambda: {"kerne_gemeldet": 16, "kerne_zugeteilt": 16, "cpu_grenze": 2.0, "speicher_grenze_mb": None})
     assert E.OnnxErkenner().eingabe == "bild" and "sess_options" not in aufrufe[0]
-    assert "nicht ermittelt (RuntimeError)" in capsys.readouterr().out
+    assert "Threadzahl nicht gesetzt (RuntimeError)" in capsys.readouterr().out
+
+
+def _wandelbare_grenze(monkeypatch, aufrufe: list) -> dict:
+    """Ersatz-onnxruntime und Grenzen, die der Test zwischendurch ändern kann."""
+    import sys
+    grenze = {"cpu": "keine"}
+    monkeypatch.setitem(sys.modules, "onnxruntime", _ersatz_ort(aufrufe))
+    monkeypatch.setattr(E, "_zuletzt_gemeldet", None)
+    monkeypatch.setattr(E, "rechengrenzen", lambda: {"kerne_gemeldet": 16, "kerne_zugeteilt": 16, "cpu_grenze": grenze["cpu"], "speicher_grenze_mb": 3072})
+    return grenze
+
+
+def _faeden(aufrufe: list) -> list:
+    return [k["sess_options"].intra_op_num_threads if "sess_options" in k else 0 for k in aufrufe]
+
+
+def test_eine_spaeter_gesetzte_grenze_greift_vor_dem_naechsten_lesen(monkeypatch, capsys):
+    aufrufe = []
+    grenze = _wandelbare_grenze(monkeypatch, aufrufe)
+    erkenner = E.OnnxErkenner(tta=True)
+    assert erkenner.anpassen() is False and _faeden(aufrufe) == [0], "nichts geändert: keine neue Sitzung"
+    grenze["cpu"] = 2.0
+    assert erkenner.anpassen() is True and erkenner.faeden == 2 and _faeden(aufrufe) == [0, 2]
+    assert erkenner.anpassen() is False and len(aufrufe) == 2
+    grenze["cpu"] = "keine"
+    assert erkenner.anpassen() is True and erkenner.faeden == 0 and _faeden(aufrufe) == [0, 2, 0], "fällt die Grenze weg, gilt wieder die Voreinstellung"
+    zeilen = [z for z in capsys.readouterr().out.splitlines() if "Rechengrenzen:" in z]
+    assert [z.rsplit("Threadzahl: ", 1)[1] for z in zeilen] == ["Voreinstellung", "2", "Voreinstellung"], "eine Zeile je Änderung, nicht je Lesen"
+    assert all(z[4] == "-" and z[19:24] == " UTC " for z in zeilen), "mit Datum und Uhrzeit"
+
+
+def test_scheitert_die_neue_sitzung_bleibt_die_alte(monkeypatch, capsys):
+    import sys
+    aufrufe = []
+    grenze = _wandelbare_grenze(monkeypatch, aufrufe)
+    erkenner = E.OnnxErkenner()
+    alt = erkenner.sitzung
+
+    def kaputt(*a, **k):
+        raise MemoryError("kein Platz")
+
+    sys.modules["onnxruntime"].InferenceSession = kaputt
+    grenze["cpu"] = 2.0
+    assert erkenner.anpassen() is False and erkenner.sitzung is alt and erkenner.faeden == 0
+    assert "neue Sitzung gescheitert (MemoryError); die bisherige bleibt" in capsys.readouterr().out
+
+
+def test_die_app_prueft_die_grenze_vor_jedem_lesen():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
+    funktion = text[text.index("def _erkenner(tta"):text.index("def _raster(")]
+    assert "erkenner.anpassen()" in funktion and text.count("_erkenner(tta=True)") == 2, "beide Leseorte holen das Modell über _erkenner"
 

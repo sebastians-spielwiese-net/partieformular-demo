@@ -1,13 +1,6 @@
 {
  "hinweis": "Nur Summenzahlen. Das ganze Lesen eines Formulars wie in der App (eigenes Handyfoto, 101 beschriebene Zellen, Bild nicht im Repository), je Lauf ein eigener Prozess, Varianten abwechselnd. Docker (Linux, Python 3.12, onnxruntime 1.32.0) auf einem Rechner mit 16 Kernen; nebenher lief ein anderer Container. Nicht in der Cloud gemessen.",
  "datum": "2026-12-01",
- "oeffentliche_fassung_meldet": {
-  "quelle": "Zeile „Rechengrenzen:“ im Serverprotokoll der Streamlit Community Cloud",
-  "kerne_gemeldet": 16,
-  "kerne_zugeteilt": 16,
-  "cpu_grenze_kerne": 2.0,
-  "speichergrenze_mb": 3072
- },
  "umgebungen": {
   "cloud": {
    "titel": "2 Kerne Rechenzeit, 3 GB",
@@ -116,5 +109,36 @@
     ]
    }
   }
+ },
+ "beobachtungen_oeffentliche_fassung": {
+  "quelle": "Zeile „Rechengrenzen:“ im Serverprotokoll der Streamlit Community Cloud",
+  "offen": "Ob die CPU-Grenze erst einige Zeit nach dem Start gilt oder vom Server abhängt, ist nicht geklärt.",
+  "zeilen": [
+   {
+    "umstand": "Zeile aus einem Prozess, der seit etwa einem Tag lief (gelesen am 2026-12-01 vor dem Neustart um 06:23 UTC)",
+    "kerne_gemeldet": 16,
+    "kerne_zugeteilt": 16,
+    "speichergrenze_mb": 3072,
+    "cpu_grenze_kerne": 2.0
+   },
+   {
+    "umstand": "erstes Laden des Modells wenige Minuten nach dem Neustart vom 2026-12-01, 08:04 UTC",
+    "kerne_gemeldet": 16,
+    "kerne_zugeteilt": 16,
+    "speichergrenze_mb": 3072,
+    "cpu_grenze_kerne": "keine"
+   }
+  ]
+ },
+ "grenze_nachtraeglich": {
+  "bedingung": "Docker (Python 3.12, 3 GB): ohne CPU-Grenze gestartet und geladen, dann bei laufendem Container mit docker update auf 2 Kerne begrenzt; ein Lauf, kein anderer Container",
+  "lesen_ohne_grenze_s": 26.7,
+  "lesen_mit_grenze_alte_sitzung_s": 105.3,
+  "lesen_mit_grenze_nach_nachpruefen_s": 37.8,
+  "faeden_nach_nachpruefen": 2,
+  "bitgleiche_zellen": [
+   102,
+   102
+  ]
  }
 }
