@@ -1,4 +1,4 @@
-"""Die Protokollzeile zu Prozessor- und Speichergrenzen (`pf_erkenner.rechengrenzen`), mit nachgestellten Linux-Kontrollgruppen."""
+"""Prozessor- und Speichergrenzen (`pf_erkenner.rechengrenzen`, mit nachgestellten Linux-Kontrollgruppen), die daraus abgeleitete Threadzahl und die Protokollzeile."""
 import pytest
 
 import pf_erkenner as E
@@ -60,3 +60,62 @@ def test_die_protokollzeile_verhindert_das_laden_nie(monkeypatch, capsys, ohne_v
     assert E.OnnxErkenner().eingabe == "bild"
     ausgabe = capsys.readouterr().out
     assert ("nicht ermittelt (PermissionError)" if fehler else "onnxruntime unbekannt") in ausgabe
+
+
+@pytest.mark.parametrize("gemeldet,zugeteilt,cpu,erwartet", [
+    (16, 16, 2.0, 2),            # die öffentliche Fassung: 16 gemeldet, 2 erlaubt
+    (16, 2, "keine", 2),         # auf zwei Kerne festgelegt
+    (16, 4, 2.5, 2),             # die engere Grenze gilt, angebrochene Kerne zählen nicht
+    (16, 16, 0.5, 1),            # weniger als ein Kern: ein Faden
+    (4, 4, 2.0, 2),              # genau die Hälfte
+    (16, 16, "keine", 0),        # keine Grenze: Voreinstellung
+    (16, 16, 12.0, 0),           # kaum begrenzt: Voreinstellung
+    (4, 4, 3.0, 0),
+    (16, None, None, 0),         # nichts lesbar (Windows)
+    (1, 1, "keine", 0),
+    (None, 2, 2.0, 0),
+])
+def test_threadzahl_folgt_nur_einer_deutlichen_grenze(gemeldet, zugeteilt, cpu, erwartet):
+    assert E.threadzahl({"kerne_gemeldet": gemeldet, "kerne_zugeteilt": zugeteilt, "cpu_grenze": cpu, "speicher_grenze_mb": None}) == erwartet
+
+
+def _ersatz_ort(aufrufe: list, **mehr):
+    import types
+    sitzung = types.SimpleNamespace(get_inputs=lambda: [types.SimpleNamespace(name="bild")])
+
+    class Optionen:
+        intra_op_num_threads = 0
+
+    return types.SimpleNamespace(__version__="9.9.9", SessionOptions=Optionen, InferenceSession=lambda *a, **k: aufrufe.append(k) or sitzung, **mehr)
+
+
+@pytest.mark.parametrize("cpu,erwartet", [(2.0, 2), ("keine", 0)])
+def test_modell_bekommt_die_threadzahl_jedes_mal_die_zeile_nur_einmal(monkeypatch, capsys, cpu, erwartet):
+    import sys
+    aufrufe = []
+    monkeypatch.setitem(sys.modules, "onnxruntime", _ersatz_ort(aufrufe))
+    monkeypatch.setattr(E, "_grenzen_protokolliert", False)
+    monkeypatch.setattr(E, "rechengrenzen", lambda: {"kerne_gemeldet": 16, "kerne_zugeteilt": 16, "cpu_grenze": cpu, "speicher_grenze_mb": 3072})
+    E.OnnxErkenner()
+    E.OnnxErkenner(tta=True)
+    threads = [k["sess_options"].intra_op_num_threads if "sess_options" in k else 0 for k in aufrufe]
+    assert threads == [erwartet, erwartet], "jede neue Sitzung, auch nach der ersten"
+    ausgabe = capsys.readouterr().out
+    assert ausgabe.count("Rechengrenzen:") == 1 and f"Threadzahl: {erwartet or 'Voreinstellung'}" in ausgabe
+
+
+def test_scheitern_die_einstellungen_laedt_das_modell_mit_der_voreinstellung(monkeypatch, capsys):
+    import sys
+    aufrufe = []
+
+    def kaputt():
+        raise RuntimeError("gibt es nicht")
+
+    ort = _ersatz_ort(aufrufe)
+    ort.SessionOptions = kaputt
+    monkeypatch.setitem(sys.modules, "onnxruntime", ort)
+    monkeypatch.setattr(E, "_grenzen_protokolliert", False)
+    monkeypatch.setattr(E, "rechengrenzen", lambda: {"kerne_gemeldet": 16, "kerne_zugeteilt": 16, "cpu_grenze": 2.0, "speicher_grenze_mb": None})
+    assert E.OnnxErkenner().eingabe == "bild" and "sess_options" not in aufrufe[0]
+    assert "nicht ermittelt (RuntimeError)" in capsys.readouterr().out
+

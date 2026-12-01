@@ -414,6 +414,29 @@ def test_unabhaengige_paare_stehen_in_der_readme():
     assert u["richtig_gemeinsam"] <= u["richtig_je_paar_besseres_blatt"] and "**Hier brachte das zweite Blatt nichts:**" in README
 
 
+def test_messung_threads_steht_in_der_readme_und_passt_zur_regel():
+    """Die README-Zahlen zur Threadzahl kommen aus data/messung_threads.json, und die Regel der App wählt in den gemessenen Umgebungen das, was gemessen wurde."""
+    import pf_erkenner as E
+    m = json.loads((WURZEL / "data" / "messung_threads.json").read_text(encoding="utf-8"))
+    o, u = m["oeffentliche_fassung_meldet"], m["umgebungen"]
+    wahl = E.threadzahl({"kerne_gemeldet": o["kerne_gemeldet"], "kerne_zugeteilt": o["kerne_zugeteilt"], "cpu_grenze": o["cpu_grenze_kerne"]})
+    assert wahl == u["cloud"]["varianten"]["regel"]["faeden"] == u["festgelegt"]["varianten"]["regel"]["faeden"] == 2
+    assert u["frei"]["varianten"]["regel"]["faeden"] == u["frei"]["varianten"]["vorgabe"]["faeden"] == 0 and "Ohne Grenze greift die Regel nicht" in README
+    assert f"meldet dem Programm {o['kerne_gemeldet']} Kerne, erlaubt ihm aber nur {int(o['cpu_grenze_kerne'])} (Speichergrenze {o['speichergrenze_mb']} MB)" in README
+    komma = lambda x: f"{x:.1f}".replace(".", ",")  # noqa: E731
+    for name in ("cloud", "festgelegt"):
+        v, r = (u[name]["varianten"][a]["lesen_s"] for a in ("vorgabe", "regel"))
+        spanne = lambda x: f"{komma(x['median'])} ({komma(x['kleinste'])} bis {komma(x['groesste'])})"  # noqa: E731
+        assert f"| {u[name]['titel']} | {u[name]['varianten']['regel']['laeufe']} | {spanne(v)} | {spanne(r)} |" in README
+        assert r["median"] < v["median"]
+    for umgebung in u.values():
+        assert all(gleich == alle == 102 for gleich, alle in umgebung["bitgleiche_zellen_gegen_voreinstellung"].values())
+    w = u["cloud"]["varianten"]
+    assert w["regel-ohne-warten"]["lesen_s"]["median"] >= w["regel"]["lesen_s"]["median"] and w["regel-ohne-warten"]["suche_danach_s_median"] > w["regel"]["suche_danach_s_median"]
+    assert f"({komma(w['regel-ohne-warten']['lesen_s']['median'])} s im Median)" in README and f"({komma(w['regel-ohne-warten']['suche_danach_s_median'])} statt {komma(w['regel']['suche_danach_s_median'])} s)" in README
+    assert "In der Cloud selbst ist die Wirkung noch nicht gemessen" in README
+
+
 def test_messung_speicher_steht_in_der_readme_und_passt_zur_stapelgroesse():
     """Die README-Zahlen zum Speicher kommen aus data/messung_speicher.json, und gemessen wurde die Stapelgröße, die die App benutzt."""
     import pf_erkenner

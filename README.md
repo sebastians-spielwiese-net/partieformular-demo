@@ -109,6 +109,17 @@ Ein Formular, bei dem die Nummern fehlen oder verdeckt sind (auch durch eine zu 
 
 Beim ersten Laden des Modells schreibt die App eine Zeile ins Serverprotokoll: gemeldete und zugeteilte Rechenkerne, CPU- und Speichergrenze der Linux-Kontrollgruppe, Version von onnxruntime (`pf_erkenner.rechengrenzen`; keine Nutzerdaten). Sie dient dazu, Messungen zu Tempo und Speicher auf den Server zu beziehen.
 
+**Threadzahl des Modells** (`pf_erkenner.threadzahl`, `data/messung_threads.json`): Die öffentliche Fassung meldet dem Programm 16 Kerne, erlaubt ihm aber nur 2 (Speichergrenze 3072 MB). onnxruntime startet dann zu viele Rechenfäden, die sich gegenseitig ausbremsen.
+Steht dem Prozess höchstens die Hälfte der gemeldeten Kerne zu (CPU-Grenze der Linux-Kontrollgruppe oder zugeteilte Kerne), bekommt das Modell so viele Fäden, wie ihm zustehen; sonst bleibt es bei der Voreinstellung. Sekunden für das ganze Lesen des Handyfotos, Median (Spanne), in Docker:
+
+| Umgebung | Läufe je Variante | Voreinstellung | nach der Regel |
+|---|---|---|---|
+| 2 Kerne Rechenzeit, 3 GB | 3 | 170,9 (105,5 bis 214,6) | 39,0 (37,7 bis 61,7) |
+| auf 2 Kerne festgelegt | 2 | 82,9 (78,7 bis 87,1) | 40,6 (39,8 bis 41,5) |
+
+Die Modellausgaben waren in allen Varianten bitgleich (102 von 102 Zellen). Ohne Grenze greift die Regel nicht, die Einstellung ist dort dieselbe wie vorher. Zusätzlich die Warteschleife der Rechenfäden abzuschalten, brachte nichts: Das Lesen war nicht schneller (42,3 s im Median), die Suche danach im Median langsamer (10,7 statt 5,4 s).
+Die Zeiten schwankten stark (nebenher lief ein anderer Container). **In der Cloud selbst ist die Wirkung noch nicht gemessen.**
+
 **Speicher** (`data/messung_speicher.json`, nur Summenzahlen): Mit 30 statt 60 Bildern je Durchlauf ist die Speicherspitze beim Lesen des Handyfotos unten (101 beschriebene Zellen) etwa halb so groß. Spitzenspeicher des ganzen Prozesses in MB, je der größere Wert aus zwei Läufen:
 
 | Fall | Windows: 60 → 30 | Linux: 60 → 30 |

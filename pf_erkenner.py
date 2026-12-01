@@ -132,10 +132,25 @@ def rechengrenzen(cgroup: Path = Path("/sys/fs/cgroup")) -> dict:
     return {"kerne_gemeldet": os.cpu_count(), "kerne_zugeteilt": zugeteilt, "cpu_grenze": cpu, "speicher_grenze_mb": speicher}
 
 
-def grenzen_zeile(g: dict, version: str) -> str:
+def threadzahl(g: dict) -> int:
+    """So viele Rechenfäden bekommt das Modell; 0 heißt Voreinstellung von onnxruntime. Gesetzt wird nur, wenn dem Prozess höchstens die Hälfte der gemeldeten Kerne zusteht
+    (CPU-Grenze der Kontrollgruppe oder zugeteilte Kerne): Dann startet onnxruntime sonst zu viele Fäden, die sich gegenseitig ausbremsen (data/messung_threads.json)."""
+    grenzen = []
+    if isinstance(g.get("cpu_grenze"), (int, float)):
+        grenzen.append(max(1, int(g["cpu_grenze"])))                        # angebrochene Kerne abrunden: lieber ein Faden zu wenig als einer, der nur wartet
+    if g.get("kerne_zugeteilt"):
+        grenzen.append(g["kerne_zugeteilt"])
+    gemeldet = g.get("kerne_gemeldet")
+    if not grenzen or not gemeldet:
+        return 0
+    n = min(grenzen)
+    return n if 2 * n <= gemeldet else 0
+
+
+def grenzen_zeile(g: dict, version: str, faeden: int = 0) -> str:
     wert = lambda x, einheit="": "nicht lesbar" if x is None else "keine" if x == "keine" else f"{x}{einheit}"  # noqa: E731
     return (f"Rechengrenzen: Kerne gemeldet {wert(g['kerne_gemeldet'])}, dem Prozess zugeteilt {wert(g['kerne_zugeteilt'])}, CPU-Grenze {wert(g['cpu_grenze'], ' Kerne')}, "
-            f"Speichergrenze {wert(g['speicher_grenze_mb'], ' MB')}; onnxruntime {version}, Threadzahl: Voreinstellung")
+            f"Speichergrenze {wert(g['speicher_grenze_mb'], ' MB')}; onnxruntime {version}, Threadzahl: {faeden or 'Voreinstellung'}")
 
 
 class OnnxErkenner(Erkenner):
@@ -144,13 +159,22 @@ class OnnxErkenner(Erkenner):
     def __init__(self, pfad: Path = MODELL_DATEI, tta: bool = False):
         import onnxruntime as ort
         global _grenzen_protokolliert
-        if not _grenzen_protokolliert:                                     # einmal je Prozess ins Serverprotokoll (keine Nutzerdaten)
-            _grenzen_protokolliert = True
-            try:
-                print(grenzen_zeile(rechengrenzen(), getattr(ort, "__version__", "unbekannt")), flush=True)
-            except Exception as fehler:                                    # eine Protokollzeile darf das Laden des Modells nie verhindern
+        melden, _grenzen_protokolliert = not _grenzen_protokolliert, True   # einmal je Prozess ins Serverprotokoll (keine Nutzerdaten)
+        faeden, optionen = 0, {}
+        try:
+            grenzen = rechengrenzen()
+            faeden = threadzahl(grenzen)
+            if faeden:
+                einstellungen = ort.SessionOptions()
+                einstellungen.intra_op_num_threads = faeden
+                optionen["sess_options"] = einstellungen
+            if melden:
+                print(grenzen_zeile(grenzen, getattr(ort, "__version__", "unbekannt"), faeden), flush=True)
+        except Exception as fehler:                                        # weder die Zeile noch die Threadzahl darf das Laden des Modells verhindern
+            optionen = {}
+            if melden:
                 print(f"Rechengrenzen: nicht ermittelt ({type(fehler).__name__})", flush=True)
-        self.sitzung = ort.InferenceSession(str(pfad), providers=["CPUExecutionProvider"])
+        self.sitzung = ort.InferenceSession(str(pfad), providers=["CPUExecutionProvider"], **optionen)
         self.eingabe = self.sitzung.get_inputs()[0].name
         self.tta = tta
 

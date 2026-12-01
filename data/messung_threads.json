@@ -1,0 +1,120 @@
+{
+ "hinweis": "Nur Summenzahlen. Das ganze Lesen eines Formulars wie in der App (eigenes Handyfoto, 101 beschriebene Zellen, Bild nicht im Repository), je Lauf ein eigener Prozess, Varianten abwechselnd. Docker (Linux, Python 3.12, onnxruntime 1.32.0) auf einem Rechner mit 16 Kernen; nebenher lief ein anderer Container. Nicht in der Cloud gemessen.",
+ "datum": "2026-12-01",
+ "oeffentliche_fassung_meldet": {
+  "quelle": "Zeile „Rechengrenzen:“ im Serverprotokoll der Streamlit Community Cloud",
+  "kerne_gemeldet": 16,
+  "kerne_zugeteilt": 16,
+  "cpu_grenze_kerne": 2.0,
+  "speichergrenze_mb": 3072
+ },
+ "umgebungen": {
+  "cloud": {
+   "titel": "2 Kerne Rechenzeit, 3 GB",
+   "varianten": {
+    "vorgabe": {
+     "faeden": 0,
+     "laeufe": 3,
+     "lesen_s": {
+      "median": 170.9,
+      "kleinste": 105.5,
+      "groesste": 214.6
+     },
+     "suche_danach_s_median": 5.5
+    },
+    "regel": {
+     "faeden": 2,
+     "laeufe": 3,
+     "lesen_s": {
+      "median": 39.0,
+      "kleinste": 37.7,
+      "groesste": 61.7
+     },
+     "suche_danach_s_median": 5.4
+    },
+    "regel-ohne-warten": {
+     "faeden": 2,
+     "laeufe": 3,
+     "lesen_s": {
+      "median": 42.3,
+      "kleinste": 39.8,
+      "groesste": 72.6
+     },
+     "suche_danach_s_median": 10.7
+    }
+   },
+   "bitgleiche_zellen_gegen_voreinstellung": {
+    "regel": [
+     102,
+     102
+    ],
+    "regel-ohne-warten": [
+     102,
+     102
+    ]
+   }
+  },
+  "festgelegt": {
+   "titel": "auf 2 Kerne festgelegt",
+   "varianten": {
+    "vorgabe": {
+     "faeden": 0,
+     "laeufe": 2,
+     "lesen_s": {
+      "median": 82.9,
+      "kleinste": 78.7,
+      "groesste": 87.1
+     },
+     "suche_danach_s_median": 7.4
+    },
+    "regel": {
+     "faeden": 2,
+     "laeufe": 2,
+     "lesen_s": {
+      "median": 40.6,
+      "kleinste": 39.8,
+      "groesste": 41.5
+     },
+     "suche_danach_s_median": 5.8
+    }
+   },
+   "bitgleiche_zellen_gegen_voreinstellung": {
+    "regel": [
+     102,
+     102
+    ]
+   }
+  },
+  "frei": {
+   "titel": "ohne Grenze",
+   "varianten": {
+    "vorgabe": {
+     "faeden": 0,
+     "laeufe": 2,
+     "lesen_s": {
+      "median": 24.5,
+      "kleinste": 22.2,
+      "groesste": 26.8
+     },
+     "suche_danach_s_median": 6.0
+    },
+    "regel": {
+     "faeden": 0,
+     "laeufe": 2,
+     "lesen_s": {
+      "median": 20.4,
+      "kleinste": 19.7,
+      "groesste": 21.1
+     },
+     "suche_danach_s_median": 7.0
+    }
+   },
+   "bitgleiche_zellen_gegen_voreinstellung": {
+    "regel": [
+     102,
+     102
+    ]
+   }
+  }
+ }
+}
